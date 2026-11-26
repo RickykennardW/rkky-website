@@ -1,45 +1,64 @@
 @extends('layouts.shell')
-@section('title', 'Dashboard')
+@section('title', 'Beranda')
 
 @section('content')
-<x-heading title="Dashboard" :description="$user ? 'Welcome back, '.str($user->profile->full_name)->before(' ').'. Manage your campus reservations here.' : 'Campus rooms, equipment, and reservations in one place.'" />
-<section class="relative isolate flex min-h-[254px] items-center overflow-hidden rounded-xl border border-[#31445d] bg-[#13243a] sm:min-h-[294px]">
-    <img src="{{ asset('images/rooms/seminar.png') }}" alt="" fetchpriority="high" class="absolute inset-0 size-full object-cover object-[center_57%]">
-    <div aria-hidden="true" class="absolute inset-0 bg-linear-to-r from-[#0a172a] via-[#0b192a]/90 to-[#0b1726]/25"></div>
-    <div class="relative grid max-w-[530px] gap-4 px-6 py-8 sm:px-9 sm:py-10">
-        <h2 class="text-[clamp(1.9rem,4vw,3.2rem)] leading-[1.07] font-semibold tracking-[-0.055em] text-white">Book a campus room</h2>
-        <p class="max-w-md text-sm leading-relaxed text-[#c9d7e8] sm:text-base">Find a room for your next event, then add the equipment you need.</p>
-        <div class="mt-2 flex flex-wrap gap-2.5">
-            @if($user)
-                <a href="{{ route('rooms.index') }}" class="button button-primary">Explore rooms <x-icon name="arrow-right" class="size-4" /></a>
-                <a href="{{ route('equipment.index') }}" class="button button-secondary border-[#46607d] bg-[#152840]"><x-icon name="boxes" class="size-4" /> Equipment</a>
-            @else
-                <a href="{{ route('login') }}" class="button button-primary">{{ config('campusspace.demo') ? 'Start demo' : 'Sign in' }} <x-icon name="arrow-right" class="size-4" /></a>
-                @unless(config('campusspace.demo'))
-                    <a href="{{ route('register') }}" class="button button-secondary border-[#46607d] bg-[#152840]">Create an account</a>
-                @endunless
-            @endif
-        </div>
+<section class="panel flex min-w-0 flex-col gap-5 border-brand/20 bg-linear-to-br from-brand/10 to-panel p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6" aria-labelledby="dashboard-welcome">
+    <div class="grid min-w-0 gap-2">
+        <h1 id="dashboard-welcome" class="page-title break-words">
+            @if($user)Halo, {{ Str::of($user->profile->full_name)->trim()->before(' ') }}!@else Cari ruangan untuk kegiatanmu @endif
+        </h1>
+        <p class="muted">Cari ruangan dan peralatan kampus untuk kegiatanmu.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+        @if($user)
+            <a class="button button-primary" href="{{ route('rooms.index') }}">Cari Ruangan <x-icon name="arrow-right" class="size-4" /></a>
+        @else
+            <a class="button button-primary" href="{{ route('login') }}">{{ config('campusspace.demo') ? 'Mulai demo' : 'Masuk' }} <x-icon name="arrow-right" class="size-4" /></a>
+            @unless(config('campusspace.demo'))
+                <a class="button button-ghost" href="{{ route('register') }}">Daftar akun</a>
+            @endunless
+        @endif
     </div>
 </section>
 @if($user)
-    <x-live-monitoring />
-    <section aria-label="Reservation summary" class="grid gap-3 sm:grid-cols-3 sm:gap-4">
-        <x-stat icon="calendar-days" label="Upcoming reservations" :count="$upcomingCount" detail="Approved and still ahead" />
-        <x-stat icon="clock-3" label="Pending requests" :count="$pendingCount" detail="Waiting for campus review" />
-        <x-stat icon="calendar-check" label="Approved bookings" :count="$approvedCount" detail="Confirmed by an administrator" />
-    </section>
-    <section class="grid gap-4" aria-labelledby="dashboard-rooms">
-        <div class="flex flex-wrap items-end justify-between gap-2">
-            <div><h2 id="dashboard-rooms" class="section-title">Campus rooms</h2><p class="muted mt-1">Compare room sizes and facilities.</p></div>
-            <a href="{{ route('rooms.index') }}" class="flex min-h-9 items-center gap-2 text-sm font-semibold text-accent hover:text-ink">View all rooms <x-icon name="arrow-right" class="size-4" /></a>
+    <section class="panel flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" aria-labelledby="quick-booking">
+        <div class="flex min-w-0 items-center gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-brand/10 text-accent">
+                <x-icon name="calendar-plus" class="size-5" />
+            </span>
+            <div class="grid gap-1">
+                <h2 id="quick-booking" class="section-title">Peminjaman cepat</h2>
+                <p class="muted">Sudah tahu yang ingin dipinjam? Langsung isi pengajuan.</p>
+            </div>
         </div>
-        @if($rooms->isNotEmpty())
-            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">@foreach($rooms as $room)<x-room-card :room="$room" />@endforeach</div>
+        <a class="button button-secondary self-start sm:self-auto" href="{{ route('bookings.create') }}">Ajukan Peminjaman <x-icon name="arrow-right" class="size-4" /></a>
+    </section>
+    <section class="grid min-w-0 gap-3" aria-labelledby="dashboard-bookings">
+        <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-5">
+            <h2 id="dashboard-bookings" class="section-title">Peminjaman Saya</h2>
+            <a class="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline" href="{{ route('bookings.index') }}">Lihat Semua Peminjaman <x-icon name="arrow-right" class="size-4" /></a>
+        </div>
+        @if($bookings->isEmpty())
+            <div class="panel flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+                <p class="muted">Kamu belum punya peminjaman.</p>
+                <a class="button button-ghost" href="{{ route('rooms.index') }}">Cari Ruangan</a>
+            </div>
         @else
-            <p class="muted panel p-5">The campus catalog has no rooms yet.</p>
+            <ul class="panel divide-y divide-line">
+                @foreach($bookings as $booking)
+                    <li>
+                        <a class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg p-4 hover:bg-raised sm:flex sm:gap-4 sm:px-5" href="{{ route('bookings.show', $booking) }}">
+                            <span class="col-span-2 grid min-w-0 flex-1 gap-1">
+                                <span class="break-words text-sm font-semibold">{{ $booking->room?->name ?? 'Peminjaman peralatan' }}</span>
+                                <span class="text-xs leading-relaxed text-muted">{{ $booking->period_label }}</span>
+                            </span>
+                            <x-status :status="$booking->status" class="w-fit" />
+                            <span class="inline-flex min-h-8 items-center gap-1.5 text-sm font-medium text-accent">Lihat detail <x-icon name="chevron-right" class="size-4" /></span>
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
         @endif
     </section>
-    <section class="grid gap-4"><h2 class="section-title">Upcoming reservations</h2><x-booking-list :bookings="$upcoming" empty="No upcoming reservations" /></section>
 @endif
 @endsection
