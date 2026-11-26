@@ -67,6 +67,15 @@ function provisionOverSsh(string $identity): void
         ) !== []) {
             throw new ProvisioningException('Verify that the CampusSpace migrations have run in the selected Supabase database.');
         }
+        $realtimePublicationReady = (int) $pdo->query(<<<'SQL'
+            select count(*) from pg_catalog.pg_publication_tables
+            where pubname = 'supabase_realtime'
+                and schemaname = 'public'
+                and tablename = 'campusspace_status_signal'
+            SQL)->fetchColumn() > 0;
+        if (config('campusspace.realtime.enabled') && ! $realtimePublicationReady) {
+            throw new ProvisioningException('Enable Supabase Realtime and migrate campusspace_status_signal before provisioning the server.');
+        }
     } finally {
         $pdo->rollBack();
     }
@@ -75,7 +84,12 @@ function provisionOverSsh(string $identity): void
         rawurlencode($username), rawurlencode($connection->getConfig('password')), $host,
         rawurlencode($connection->getConfig('database')), $sslmode,
     );
-    $payload = json_encode(['DB_URL' => $databaseUrl, 'SUPABASE_URL' => $apiUrl, 'SUPABASE_PUBLISHABLE_KEY' => $publishable], JSON_THROW_ON_ERROR);
+    $payload = json_encode([
+        'DB_URL' => $databaseUrl,
+        'SUPABASE_URL' => $apiUrl,
+        'SUPABASE_PUBLISHABLE_KEY' => $publishable,
+        'SUPABASE_REALTIME_ENABLED' => config('campusspace.realtime.enabled') ? 'true' : 'false',
+    ], JSON_THROW_ON_ERROR);
 
     // The remote command carries only this script. Credentials travel in the verified SSH stdin stream.
     $source = base64_encode(substr(file_get_contents(__FILE__), 5));
@@ -126,6 +140,9 @@ function provisionOnServer(): void
     }
 
     $received = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+    if (! is_array($received) || ! in_array($received['SUPABASE_REALTIME_ENABLED'] ?? null, ['true', 'false'], true)) {
+        throw new ProvisioningException('The Supabase Realtime setting is invalid.');
+    }
     $original = file_get_contents('.env');
     $env = Dotenv::parse($original);
     $key = $env['APP_KEY'] ?? '';
@@ -138,6 +155,7 @@ function provisionOnServer(): void
         'APP_NAME' => 'CampusSpace', 'APP_ENV' => 'production', 'APP_DEBUG' => 'false',
         'APP_URL' => 'https://rkky.my.id', 'SESSION_SECURE_COOKIE' => 'true',
         'SESSION_DRIVER' => 'file', 'CACHE_STORE' => 'file', 'QUEUE_CONNECTION' => 'sync',
+        'SUPABASE_REALTIME_ENABLED' => $received['SUPABASE_REALTIME_ENABLED'],
     ];
     $hasSplitCredentials = ! empty($env['DB_HOST']) && ! empty($env['DB_USERNAME']) && ! empty($env['DB_PASSWORD']);
     $hasPostgres = ($env['DB_CONNECTION'] ?? '') === 'pgsql' && (! empty($env['DB_URL']) || $hasSplitCredentials);

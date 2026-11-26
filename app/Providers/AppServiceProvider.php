@@ -20,6 +20,7 @@ class AppServiceProvider extends ServiceProvider
                 'database.default' => 'campusspace_demo',
                 'database.connections' => [],
                 'campusspace.legacy_auth' => [],
+                'campusspace.realtime' => [],
                 'auth.defaults.guard' => 'demo',
                 'auth.guards.demo' => ['driver' => 'campusspace-demo'],
                 'session.driver' => 'file',

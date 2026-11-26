@@ -102,6 +102,29 @@ class SchedulingMonitoringTest extends TestCase
             ->assertSee('Private research group')->assertDontSee($owner->email);
     }
 
+    public function test_room_and_booking_changes_advance_the_public_realtime_signal(): void
+    {
+        $this->seed(DemoCatalogSeeder::class);
+        $room = Room::query()->where('name', 'Seminar Room A')->firstOrFail();
+        $this->assertTrue(DB::scalar("select has_table_privilege('anon', 'public.campusspace_status_signal', 'SELECT')"));
+        $this->assertFalse(DB::scalar("select has_table_privilege('anon', 'public.campusspace_status_signal', 'INSERT')"));
+
+        DB::table('campusspace_status_signal')->update(['changed_at' => '2000-01-01 00:00:00+00']);
+        DB::table('rooms')->where('id', $room->id)->update(['location' => 'Updated monitoring location']);
+        $this->assertGreaterThan(
+            strtotime('2000-01-01 00:00:00 UTC'),
+            strtotime((string) DB::table('campusspace_status_signal')->value('changed_at')),
+        );
+
+        DB::table('campusspace_status_signal')->update(['changed_at' => '2000-01-01 00:00:00+00']);
+        $owner = User::factory()->create();
+        $this->booking($owner, $room, now()->addDay(), now()->addDay()->addHour(), 'approved');
+        $this->assertGreaterThan(
+            strtotime('2000-01-01 00:00:00 UTC'),
+            strtotime((string) DB::table('campusspace_status_signal')->value('changed_at')),
+        );
+    }
+
     private function booking(User $owner, Room $room, $start, $end, string $status, string $title = 'Test reservation'): Booking
     {
         $id = Str::uuid()->toString();

@@ -1,4 +1,7 @@
-<section class="grid gap-4" x-data="roomMonitoring" data-url="{{ route('monitoring.snapshot') }}" aria-labelledby="room-monitoring-title">
+<section class="grid gap-4" x-data="roomMonitoring" data-url="{{ route('monitoring.snapshot') }}"
+         data-supabase-url="{{ config('campusspace.realtime.enabled') ? config('campusspace.realtime.url') : '' }}"
+         data-supabase-publishable-key="{{ config('campusspace.realtime.enabled') ? config('campusspace.realtime.publishable_key') : '' }}"
+         aria-labelledby="room-monitoring-title">
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
             <h2 id="room-monitoring-title" class="section-title">Live Room Monitoring</h2>
@@ -12,6 +15,8 @@
         @endif
     </div>
     <p class="muted" role="status" x-show="!snapshot || error" x-text="error || 'Loading room status…'"></p>
+    <p class="muted text-xs" role="status"
+       x-text="realtimeStatus === 'connected' ? 'Connected to Supabase live updates.' : (realtimeStatus === 'configuration-error' ? 'Supabase Realtime configuration is invalid; periodic refresh remains active.' : 'Live updates unavailable; periodic refresh remains active.')"></p>
     <template x-if="snapshot">
         <div class="grid gap-4">
             <dl class="grid grid-cols-2 gap-3 md:grid-cols-5">

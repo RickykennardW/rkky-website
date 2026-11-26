@@ -28,13 +28,16 @@ In the existing project, open **Connect → Session pooler** and copy the port 5
 
 | Variable | Purpose |
 | --- | --- |
-| `SUPABASE_URL` | Existing project's HTTPS API URL, used when linking a legacy Supabase Auth account |
-| `SUPABASE_PUBLISHABLE_KEY` | Existing publishable key for legacy password verification |
+| `SUPABASE_URL` | Existing project's HTTPS API URL, used for legacy account linking and Realtime |
+| `SUPABASE_PUBLISHABLE_KEY` | Existing publishable key for legacy password verification and browser Realtime |
 | `SUPABASE_SECRET_KEY` | Optional retained server credential. The application does not consume it. |
+| `SUPABASE_REALTIME_ENABLED` | Set to `true` to enable Realtime updates for room monitoring |
 
 The Next.js names `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` correspond to the first two Laravel names. Both `.env` and `.env.local` are ignored by Git. PostgreSQL authentication uses its own password or connection string.
 
 Laravel's first migration installs the reviewed CampusSpace SQL baseline on an empty Supabase schema or verifies and adopts the existing CampusSpace tables and booking functions. A partial or incompatible schema stops deployment. The second migration keeps existing profile IDs and booking references, releases the legacy constraint requiring every profile to have a Supabase Auth user, and creates private tables for Laravel credentials and notifications. Running the old SQL manually is only necessary for installations that are still using the previous application.
+
+For Realtime, enable the Supabase `supabase_realtime` publication and set `SUPABASE_REALTIME_ENABLED=true` before running Laravel migrations. The migration publishes only a single-row status signal with a boolean and timestamp; it does not expose bookings. The browser uses the publishable key to subscribe to that signal, then fetches room details through the existing authenticated Laravel endpoint. If Realtime is disconnected or not configured, monitoring continues with periodic refreshes.
 
 ### Accounts and catalog
 

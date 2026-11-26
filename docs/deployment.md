@@ -17,9 +17,12 @@ SESSION_DRIVER=file
 SESSION_SECURE_COOKIE=true
 CACHE_STORE=file
 QUEUE_CONNECTION=sync
+SUPABASE_REALTIME_ENABLED=true
 ```
 
 Set `DB_URL` to the existing Supabase PostgreSQL connection string or configure `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` as described in the README. Use the Session pooler on port 5432 when IPv4 is required. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` if existing password users will link their legacy accounts. Keep any retained `SUPABASE_SECRET_KEY` private. Use a signed Laravel email verification flow only after configuring working mail transport.
+
+Set `SUPABASE_REALTIME_ENABLED=true` to enable room-monitoring Realtime updates. The Laravel migration adds the non-sensitive status signal to Supabase's `supabase_realtime` publication when it is available. If the publication is not enabled, enable it in the Supabase dashboard before migrating. Only the publishable key is sent to the browser; booking data remains behind Laravel authentication.
 
 If the server still has its pre-CampusSpace environment, run the provisioning helper from a configured local checkout. Pass the path to the existing SSH identity for `rkkyweb`. The local SSH client must already trust the verified host key for `rkky.my.id`.
 
@@ -27,7 +30,7 @@ If the server still has its pre-CampusSpace environment, run the provisioning he
 php .github/scripts/provision-production-env.php <path-to-existing-SSH-identity>
 ```
 
-The helper reads the active Laravel connection from the local checkout and verifies its Supabase migration ledger through a read-only connection. It builds `DB_URL` from the existing host, port, database, username, password, and TLS mode. It sends that URL, the Supabase API URL, and the publishable key through verified SSH standard input. It atomically updates the existing private server `.env` and retains the server `APP_KEY` and active PostgreSQL credentials. An existing `DB_URL` or complete Supabase connection settings under another driver require review before changing the driver. Git and GitHub Actions carry the application code and assets. The unused Supabase Secret Key stays in its private environment.
+The helper reads the active Laravel connection from the local checkout and verifies its Supabase migration ledger and Realtime publication through a read-only connection. It builds `DB_URL` from the existing host, port, database, username, password, and TLS mode. It sends that URL, the Supabase API URL, the publishable key, and the Realtime setting through verified SSH standard input. Set `SUPABASE_REALTIME_ENABLED=true` in the local environment before provisioning to enable live room updates. It atomically updates the existing private server `.env` and retains the server `APP_KEY` and active PostgreSQL credentials. An existing `DB_URL` or complete Supabase connection settings under another driver require review before changing the driver. Git and GitHub Actions carry the application code and assets. The unused Supabase Secret Key stays in its private environment.
 
 When a key has been exposed, rotate the affected environment with `php artisan key:generate`. For production, check encrypted application data before rotating and schedule for existing sessions to expire. Omit the exposed key from `APP_PREVIOUS_KEYS`. [Laravel encryption and key rotation](https://laravel.com/framework/docs/13.x/encryption#gracefully-rotating-encryption-keys)
 
