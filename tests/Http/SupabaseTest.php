@@ -254,4 +254,35 @@ class SupabaseTest extends TestCase
         }
         Http::assertSentCount(1);
     }
+    public function test_dashboard_requests_only_the_booking_summary(): void
+    {
+        $this->fakeIdentity();
+        Http::fake(['*/rest/v1/bookings*' => Http::response([])]);
+        $this->withSession($this->sessionTokens())->get('/dashboard')->assertOk();
+        Http::assertSent(fn ($r) => str_contains($r->url(), '/rest/v1/bookings')
+            && $r['select'] === 'id,status,starts_at,ends_at,room:rooms(name)');
+    }
+
+    public function test_loan_hydrates_through_booking_equipment(): void
+    {
+        $loan = ReadQuery::hydrate(\App\Models\EquipmentLoan::class, ['item' => [
+            'equipment' => ['name' => 'Projector'], 'booking' => ['title' => 'Seminar'],
+        ]]);
+        $this->assertSame('Projector', $loan->equipment->name);
+        $this->assertSame('Seminar', $loan->booking->title);
+    }
+
+    public function test_rate_limit_during_profile_lookup_preserves_session(): void
+    {
+        Http::fake(['*/auth/v1/user' => Http::response([], 429, ['Retry-After' => '45'])]);
+        $this->withSession($this->sessionTokens())->get('/dashboard')->assertStatus(429)
+            ->assertHeader('Retry-After', '45')->assertSee('45 detik')->assertSessionHas('supabase.access_token');
+    }
+
+    public function test_invalid_relationship_does_not_redirect_or_clear_session(): void
+    {
+        $this->fakeIdentity();
+        Http::fake(['*/rest/v1/bookings*' => Http::response(['code' => 'PGRST200'], 400)]);
+        $this->withSession($this->sessionTokens())->get('/dashboard')->assertStatus(502)->assertSessionHas('supabase.access_token');
+    }
 }

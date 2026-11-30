@@ -6,7 +6,6 @@ use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class AuthSession
@@ -62,10 +61,6 @@ final class AuthSession
             $user->setRelation('profile', (new Profile)->newFromBuilder($profiles[0]));
 
             return $user;
-        } catch (ValidationException $exception) {
-            session()->forget('supabase');
-
-            return null;
         } catch (HttpException $exception) {
             if ($exception->getStatusCode() !== 401) {
                 throw $exception;

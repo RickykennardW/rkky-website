@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Booking;
 use App\Services\Supabase\ReadQuery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,7 +20,11 @@ class DashboardController extends Controller
             return redirect()->route('verification.notice');
         }
 
-        $bookings = (new ReadQuery(Booking::class))->ownedBy($user)
+        if ($user->isAdmin()) {
+            return redirect()->route('admin.dashboard');
+        }
+
+        $bookings = ReadQuery::dashboardBookings()->ownedBy($user)
             ->orderByDesc('starts_at')->limit(3)->get();
 
         return view('dashboard', [

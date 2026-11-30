@@ -20,6 +20,16 @@ final class ReadQuery
 
     private array $order = [];
 
+    private ?string $projection = null;
+
+    public static function dashboardBookings(): self
+    {
+        $query = new self(Booking::class);
+        $query->projection = 'id,status,starts_at,ends_at,room:rooms(name)';
+
+        return $query;
+    }
+
     private ?int $maximum = null;
 
     public function __construct(private string $model) {}
@@ -145,10 +155,10 @@ final class ReadQuery
     {
         $client = app(Client::class);
         $table = (new $this->model)->getTable();
-        $select = match ($this->model) {
+        $select = $this->projection ?? match ($this->model) {
             Room::class => '*,facilities:room_facilities(*)',
-            Booking::class => '*,room:rooms(*),profile:profiles!bookings_user_id_fkey(*),items:booking_equipment(*,equipment(*)),loans:equipment_loans(*,equipment(*))',
-            EquipmentLoan::class => '*,equipment(*),booking:bookings(*,profile:profiles!bookings_user_id_fkey(*))',
+            Booking::class => '*,room:rooms(*),profile:profiles!bookings_user_id_fkey(*),items:booking_equipment(*,equipment(*)),loans:equipment_loans(*,item:booking_equipment(equipment(*)))',
+            EquipmentLoan::class => '*,item:booking_equipment(equipment(*),booking:bookings(*,profile:profiles!bookings_user_id_fkey(*)))',
             default => '*',
         };
         $params = ['select' => $select, 'order' => implode(',', array_values(array_unique([...$this->order, ...$this->defaultOrder()]))), 'limit' => $size, 'offset' => $offset];
@@ -179,6 +189,11 @@ final class ReadQuery
 
     public static function hydrate(string $class, array $row): Model
     {
+        if ($class === EquipmentLoan::class && array_key_exists('item', $row)) {
+            $row['equipment'] = $row['item']['equipment'] ?? null;
+            $row['booking'] = $row['item']['booking'] ?? null;
+            unset($row['item']);
+        }
         $relations = match ($class) {
             Room::class => ['facilities' => [RoomFacility::class, true]],
             Booking::class => ['room' => [Room::class, false], 'profile' => [Profile::class, false], 'items' => [BookingEquipment::class, true], 'loans' => [EquipmentLoan::class, true]],
