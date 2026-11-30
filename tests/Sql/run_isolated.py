@@ -5,8 +5,9 @@ parser=argparse.ArgumentParser(description='Run SQL only against a task-created 
 parser.add_argument('--pg-bin',type=Path,default=ROOT/'work/pg-isolated/runtime/pgsql/bin')
 binpath=parser.parse_args().pg_bin.resolve()
 DB='campusspace_sql_'+uuid.uuid4().hex[:10]
-env={k:v for k,v in os.environ.items() if not k.upper().startswith('PG')}
-args=[str(binpath/'psql.exe'),'-X','-h','127.0.0.1','-p','55439','-U','campusspace_local','-v','ON_ERROR_STOP=1']
+env={k:v for k,v in os.environ.items() if not k.upper().startswith(('PG','DB_','SUPABASE_'))}
+env.update(PGCLIENTENCODING='UTF8',PGCONNECT_TIMEOUT='5',PGOPTIONS='-c statement_timeout=30000')
+args=[str(binpath/('psql.exe' if os.name=='nt' else 'psql')),'-X','-h','127.0.0.1','-p','55439','-U','campusspace_local','-v','ON_ERROR_STOP=1']
 def sql(text,label,db=DB):
  r=subprocess.run(args+['-d',db],input=text,encoding='utf-8',capture_output=True,env=env)
  (ROOT/'work/pg-isolated'/f'{label}.log').write_text(r.stdout+r.stderr,encoding='utf-8')
@@ -14,6 +15,9 @@ def sql(text,label,db=DB):
   print(label+' FAILED: '+r.stderr);sys.exit(1)
  print(label+' PASS')
 def file(name,label):sql((ROOT/name).read_text(encoding='utf-8-sig'),label)
+version=subprocess.check_output([args[0],'--version'],text=True,env=env).strip()
+print(version)
+(ROOT/'work/pg-isolated').mkdir(parents=True,exist_ok=True)
 sql('create database '+DB+';', 'create_isolated_database',db='postgres')
 file('database/testing/auth.sql','auth_fixture')
 baseline=(ROOT/'supabase/migrations/20261111000100_campusspace.sql').read_text()
@@ -57,6 +61,43 @@ fingerprint="select md5(string_agg(row_to_json(b)::text,'|' order by id)) from p
 def scalar(query):
  r=subprocess.run(args+['-d',DB,'-At','-c',query],encoding='utf-8',capture_output=True,env=env,check=True)
  return r.stdout.strip()
+# Fixture metadata differs from the private production-backup schema. Bind only the
+# two fixture digest constants in memory; execute all reactivation guards unchanged.
+# No private backup or credential is needed by CI and no production SQL is edited.
+shape_query = (ROOT/'tests/Sql/reactivation_structure.sql').read_text(encoding='utf-8-sig')
+def shape():
+ return scalar('SET search_path=pg_catalog,public;\n'+shape_query).splitlines()[-1]
+applied_shape = shape()
+snapshot = scalar("select md5(original_functions::text) from campus_private.https_transition_state")
+before = scalar(fingerprint)
+file('supabase/review/202611260003_rollback.sql','rollback_before_reactivation')
+file('tests/Sql/rollback_verify.sql','rollback_verify_before_reactivation')
+rolled_shape = shape()
+reactivation = (ROOT/'supabase/review/202611260004_reactivate.sql').read_text(encoding='utf-8-sig')
+for expected, fixture in [('6756cdc87c77201d29372edfb32aea4b', rolled_shape),
+                          ('1bb31e62f6e55ec3d7be85f4bc9c72af', applied_shape)]:
+ assert len(fixture)==32 and reactivation.count(expected)==1
+ reactivation = reactivation.replace(expected, fixture)
+
+def rejected_reactivation(prelude, label, message):
+ result = subprocess.run(args+['-d',DB], input='BEGIN;\n'+prelude+'\n'+reactivation,
+                         encoding='utf-8', capture_output=True, env=env, timeout=40)
+ (ROOT/'work/pg-isolated'/f'{label}.log').write_text(result.stdout+result.stderr, encoding='utf-8')
+ assert result.returncode != 0 and message in result.stderr, label+' did not reject invalid state'
+ assert shape()==rolled_shape, label+' changed database structure'
+ assert scalar("select md5(original_functions::text) from campus_private.https_transition_state")==snapshot
+ print(label+' PASS')
+rejected_reactivation("update campus_private.https_transition_state set status='applied';",
+                      'reactivation_wrong_state', 'requires transition status rolled_back')
+rejected_reactivation("create policy unexpected_test_policy on public.bookings for select using(false);",
+                      'reactivation_schema_drift', 'structure drift')
+rejected_reactivation("alter table public.bookings enable trigger notify_booking_status;",
+                      'reactivation_trigger_drift', 'notification triggers disabled')
+sql(reactivation, 'reactivation')
+file('supabase/review/202611260002_verification.sql','verification_after_reactivation')
+assert scalar(fingerprint)==before, 'Reactivation changed booking contents'
+assert scalar("select md5(original_functions::text) from campus_private.https_transition_state")==snapshot
+assert shape()==applied_shape, 'Reactivation did not restore the applied fixture'
 sql("create publication supabase_realtime;", "test_publication")
 file("supabase/review/202612010000_signal_preflight.sql", "signal_preflight")
 file("supabase/review/202612010001_signal.sql", "signal_install")
@@ -68,5 +109,5 @@ assert before==scalar(fingerprint),'Rollback changed booking contents'
 print('rollback_booking_fingerprint PASS')
 file('tests/Sql/rollback_verify.sql','rollback_verification')
 
-report={'postgres':'17.12','database':DB,'assertions':(ROOT/'tests/Sql/behavior.sql').read_text().count('select test_support.'),'result':'PASS','checks':['preflight','migration','verification','behavior','repeat migration rejected','concurrent approvals serialized','rollback','function restoration','booking fingerprint unchanged']}
+report={'postgres':version,'database':DB,'assertions':(ROOT/'tests/Sql/behavior.sql').read_text().count('select test_support.'),'result':'PASS','checks':['preflight','migration','verification','behavior','repeat migration rejected','concurrent approvals serialized','rollback','function restoration','reactivation','reactivation guards','verification after reactivation','booking fingerprint unchanged']}
 (ROOT/'work/pg-isolated/results.json').write_text(json.dumps(report,indent=2))

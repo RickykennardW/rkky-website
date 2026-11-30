@@ -53,15 +53,29 @@ jobs:
 
   sql:
     name: Test PostgreSQL contracts in an isolated cluster
-    runs-on: windows-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
-      - name: Exercise RLS, concurrency, notifications, signals and rollback
-        shell: pwsh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install PostgreSQL 17 tools
         run: |
-          $pg = Get-ChildItem -Path 'C:/Program Files/PostgreSQL/*/bin/initdb.exe' | Sort-Object { [int]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
-          if (!$pg) { throw 'PostgreSQL tools unavailable on runner' }
-          ./tests/Sql/run-isolated.ps1 -PgBin $pg.DirectoryName
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y postgresql-17
+          /usr/lib/postgresql/17/bin/initdb --version
+      - name: Exercise RLS, concurrency, notifications, signals, rollback and reactivation
+        run: python -B tests/Sql/run_cluster.py --pg-bin /usr/lib/postgresql/17/bin
+      - name: Preserve isolated SQL failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: isolated-postgresql-logs-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: |
+            work/pg-isolated/*.log
+            work/pg-isolated/results.json
+          if-no-files-found: warn
+          retention-days: 7
 
   deploy:
     name: Deploy to rkky.my.id
