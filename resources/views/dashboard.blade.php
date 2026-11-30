@@ -9,16 +9,19 @@
         </h1>
         <p class="muted">Cari ruangan dan peralatan kampus untuk kegiatanmu.</p>
     </div>
+@if(!$user)
     <div class="flex flex-wrap items-center gap-3">
-        @if($user)
-            <a class="button button-primary" href="{{ route('rooms.index') }}">Cari Ruangan <x-icon name="arrow-right" class="size-4" /></a>
-        @else
-            <a class="button button-primary" href="{{ route('login') }}">{{ config('campusspace.demo') ? 'Mulai demo' : 'Masuk' }} <x-icon name="arrow-right" class="size-4" /></a>
-            @unless(config('campusspace.demo'))
-                <a class="button button-ghost" href="{{ route('register') }}">Daftar akun</a>
-            @endunless
-        @endif
+        <a class="button button-primary" href="{{ route('login') }}">
+            {{ config('campusspace.demo') ? 'Mulai demo' : 'Masuk' }}
+            <x-icon name="arrow-right" class="size-4" />
+        </a>
+        @unless(config('campusspace.demo'))
+            <a class="button button-ghost" href="{{ route('register') }}">
+                Daftar akun
+            </a>
+        @endunless
     </div>
+@endif
 </section>
 @if($user)
     <section class="panel flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" aria-labelledby="quick-booking">
