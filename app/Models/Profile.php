@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Profile extends Model
 {
+    use HttpReadModel;
+
     public $incrementing = false;
 
     public $timestamps = false;

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class BookingEquipment extends Model
 {
+    use HttpReadModel;
+
     protected $table = 'booking_equipment';
 
     public $incrementing = false;

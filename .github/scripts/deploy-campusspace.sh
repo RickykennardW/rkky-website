@@ -3,9 +3,9 @@ set -Eeuo pipefail
 
 revision="${1:-}"
 stage="${2:-}"
-mode="${3:-normal}"
+mode="normal"
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$stage" =~ ^/tmp/campusspace-deploy\.[A-Za-z0-9]{8}$ ]]
-[[ "$mode" == normal || "$mode" == demo ]]
+
 [[ -d "$stage" && "$(realpath -- "$stage")" == "$stage" && -s "$stage/assets.tar.gz" ]]
 umask 022
 
@@ -53,11 +53,6 @@ php -r 'exit(PHP_VERSION_ID >= 80400 ? 0 : 1);' || {
     printf 'The deployment account needs PHP 8.4 or later.\n' >&2
     exit 1
 }
-if [[ "$mode" == normal ]] && ! php -r 'exit(extension_loaded("pdo_pgsql") ? 0 : 1);'; then
-    printf 'The deployment account needs PHP 8.4 or later with pdo_pgsql.\n' >&2
-    exit 1
-fi
-
 previous=$(git rev-parse HEAD)
 GIT_TERMINAL_PROMPT=0 git fetch --no-tags origin refs/heads/main
 [[ "$(git rev-parse FETCH_HEAD)" == "$revision" ]] || {
@@ -88,18 +83,16 @@ ln -s -- "$stage/build" "$worktree/public/build"
 (
     cd "$worktree"
     composer_flags=(--no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress)
-    if [[ "$mode" == demo ]]; then
-        touch storage/app/campusspace-demo
-        composer_flags+=(--ignore-platform-req=ext-pdo_pgsql)
-    fi
     composer install "${composer_flags[@]}"
     php artisan campusspace:check-production --mode="$mode" --no-interaction
-    if [[ "$mode" == normal ]]; then
-        php artisan migrate --force --no-interaction
-    fi
     php artisan campusspace:check-production --mode="$mode" --schema --no-interaction
 )
 
+GIT_TERMINAL_PROMPT=0 git fetch --no-tags origin refs/heads/main
+[[ "$(git rev-parse FETCH_HEAD)" == "$revision" ]] || {
+    printf 'The validated revision was superseded during preflight. Deploy the latest validated run.\n' >&2
+    exit 1
+}
 git merge --ff-only --no-overwrite-ignore "$revision"
 updated=true
 mkdir -p vendor public/build/assets storage/app/public storage/framework/{cache/data,sessions} storage/logs bootstrap/cache
@@ -110,11 +103,6 @@ install -m 644 "$stage/build/manifest.json" "$manifest"
 mv -f -- "$manifest" public/build/manifest.json
 if [[ -f public/hot || -L public/hot ]]; then rm -f -- public/hot; fi
 
-if [[ "$mode" == demo ]]; then
-    touch storage/app/campusspace-demo
-else
-    rm -f -- storage/app/campusspace-demo
-fi
 # Cached providers from the previous checkout can prevent Artisan from booting.
 rm -f -- bootstrap/cache/config.php bootstrap/cache/services.php bootstrap/cache/packages.php \
     bootstrap/cache/events.php bootstrap/cache/routes-v7.php

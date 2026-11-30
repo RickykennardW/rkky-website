@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Room extends Model
 {
+    use HttpReadModel;
+
     public const FACILITIES = ['Projector', 'Air conditioning', 'Whiteboard', 'Audio system', 'Wi-Fi', 'Accessible entry'];
 
     public $incrementing = false;

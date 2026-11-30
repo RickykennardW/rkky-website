@@ -8,6 +8,7 @@ use App\Services\Availability;
 use App\Services\BookingPeriod;
 use App\Services\SchedulingRules;
 use App\Services\SmartScheduling;
+use App\Services\Supabase\ReadQuery;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class CatalogController extends Controller
         )) {
             $available = [];
         }
-        $query = Room::query()->with('facilities')->where('active', true)->orderBy('name')->orderBy('id');
+        $query = (new ReadQuery(Room::class))->with('facilities')->where('active', true)->orderBy('name')->orderBy('id');
 
         if (isset($filter['capacity'])) {
             $query->where('capacity', '>=', $filter['capacity']);
@@ -65,7 +66,7 @@ class CatalogController extends Controller
             : CarbonImmutable::today($timezone);
 
         return view('catalog.room', [
-            'room' => $room->load('facilities'),
+            'room' => $room,
             'week' => $week,
             'filter' => array_filter($filter),
             'calendar' => $this->availability->week($request->user(), $room, $week),
@@ -79,13 +80,13 @@ class CatalogController extends Controller
             'available' => ['nullable', 'boolean'],
         ]);
         $available = $period ? $this->availability->resources($request->user(), $period)['equipment'] : null;
-        $query = Equipment::query()->orderBy('name')->orderBy('id');
+        $query = (new ReadQuery(Equipment::class))->orderBy('name')->orderBy('id');
 
         if (isset($filter['category'])) {
             $query->where('category', $filter['category']);
         }
         if ($request->boolean('available')) {
-            $query->where('status', 'available')->whereColumn('total_quantity', '>', 'unusable_quantity');
+            $query->where('status', 'available')->whereIn('id', (new ReadQuery(Equipment::class))->get()->filter(fn ($item) => $item->usableQuantity() > 0)->pluck('id')->all());
             if ($available !== null) {
                 $query->whereIn('id', array_keys(array_filter($available)));
             }

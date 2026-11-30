@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Equipment extends Model
 {
+    use HttpReadModel;
+
     public const CATEGORIES = ['Audio', 'Presentation', 'Furniture', 'Power', 'Accessories'];
 
     public const STATUSES = ['available', 'maintenance', 'inactive'];

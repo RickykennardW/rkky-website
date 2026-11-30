@@ -16,7 +16,7 @@
     ];
     $groups = ['Layanan Kampus' => $account ? $workspace : array_slice($workspace, 0, 1)];
     if ($account?->isAdmin()) {
-        $groups = ['Administrasi' => config('campusspace.demo') ? array_slice($admin, 0, 3) : $admin, ...$groups];
+        $groups = ['Administrasi' => $admin, ...$groups];
     }
 @endphp
 <div class="flex h-full flex-col">
@@ -50,8 +50,7 @@
                 </form>
             </div>
         @else
-            <a href="{{ route('login') }}" class="button button-secondary w-full">{{ config('campusspace.demo') ? 'Masuk demo' : 'Masuk' }}</a>
+            <a href="{{ route('login') }}" class="button button-secondary w-full">Masuk</a>
         @endif
-        @if(config('campusspace.demo'))<p class="px-2 text-xs text-muted sm:hidden">Mode demo</p>@endif
     </div>
 </div>

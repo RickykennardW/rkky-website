@@ -13,10 +13,10 @@
         @if($user)
             <a class="button button-primary" href="{{ route('rooms.index') }}">Cari Ruangan <x-icon name="arrow-right" class="size-4" /></a>
         @else
-            <a class="button button-primary" href="{{ route('login') }}">{{ config('campusspace.demo') ? 'Mulai demo' : 'Masuk' }} <x-icon name="arrow-right" class="size-4" /></a>
-            @unless(config('campusspace.demo'))
+            <a class="button button-primary" href="{{ route('login') }}">Masuk <x-icon name="arrow-right" class="size-4" /></a>
+
                 <a class="button button-ghost" href="{{ route('register') }}">Daftar akun</a>
-            @endunless
+
         @endif
     </div>
 </section>

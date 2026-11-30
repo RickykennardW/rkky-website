@@ -17,14 +17,10 @@
                     <div class="lg:hidden"><x-brand /></div>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
-                    @if(config('campusspace.demo'))
-                        <span class="hidden text-xs text-muted sm:inline">Mode demo</span>
-                        @auth<a class="button button-ghost" href="{{ route('login') }}">Ganti peran</a>@endauth
-                    @endif
                     @auth
-                        @unless(config('campusspace.demo'))
+
                             <a class="button button-ghost px-2.5" href="{{ route('notifications.index') }}" aria-label="Notifikasi"><x-icon name="bell" /></a>
-                        @endunless
+
                     @else
                         @unless(request()->routeIs('dashboard', 'login'))
                             <a class="button button-ghost" href="{{ route('login') }}">Masuk</a>

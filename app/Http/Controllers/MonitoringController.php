@@ -4,42 +4,36 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\Room;
-use App\Services\DemoWorkspace;
+use App\Services\Availability;
 use App\Services\RoomMonitoring;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
+use App\Services\Supabase\Client;
+use App\Services\Supabase\ReadQuery;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 
 class MonitoringController extends Controller
 {
-    public function index(): View
+    public function index()
     {
         return view('monitoring.index');
     }
 
-    public function snapshot(Request $request, RoomMonitoring $monitor, DemoWorkspace $demo): JsonResponse
+    public function snapshot(Request $request, RoomMonitoring $monitor, Availability $availability)
     {
         $now = now()->toImmutable();
-        $admin = $request->user()->can('admin');
-        if (config('campusspace.demo')) {
-            $rooms = $demo->allRooms();
-            $bookings = $demo->bookings($request)->whereNotNull('room_id');
-        } else {
-            $rooms = Room::query()->orderBy('name')->get(['id', 'name', 'location', 'capacity', 'active']);
-            $bookings = Booking::query()->whereNotNull('room_id')->where('status', 'approved')->where('ends_at', '>', $now->toIso8601String())
-                ->get(['room_id', 'status', 'starts_at', 'ends_at', ...($admin ? ['id', 'title'] : [])]);
+        $admin = $request->user()->isAdmin();
+        $rooms = (new ReadQuery(Room::class))->orderBy('name')->get();
+        $bookings = collect();
+        // Students receive occupancy intervals only, including bookings hidden by row RLS.
+        foreach ($rooms as $room) {
+            $slots = app(Client::class)->rpc('room_schedule', ['p_room' => $room->id, 'p_start' => $now->toIso8601String(), 'p_end' => $now->addDay()->toIso8601String()]);
+            foreach ($slots as $slot) {
+                $bookings->push(ReadQuery::hydrate(Booking::class, [...$slot, 'room_id' => $room->id, 'status' => 'approved']));
+            }
+        }
+        if ($admin) {
+            $bookings = (new ReadQuery(Booking::class))->where('status', 'approved')->where('ends_at', '>', $now)->get();
         }
 
-        return response()->json($monitor->snapshot($rooms, $bookings, $now, $admin))
-            ->header('Cache-Control', 'private, no-store');
-    }
-
-    public function sample(Request $request, DemoWorkspace $demo): RedirectResponse
-    {
-        abort_unless(config('campusspace.demo'), 404);
-        $demo->loadActiveSample($request);
-
-        return redirect()->route('monitoring.index')->with('status', 'Contoh ruangan yang sedang digunakan sudah ditampilkan.');
+        return response()->json($monitor->snapshot($rooms, $bookings, $now, $admin))->header('Cache-Control', 'private, no-store');
     }
 }

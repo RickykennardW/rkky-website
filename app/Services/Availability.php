@@ -4,52 +4,40 @@ namespace App\Services;
 
 use App\Models\Room;
 use App\Models\User;
+use App\Services\Supabase\Client;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 
 class Availability
 {
-    public function __construct(private readonly DatabaseActor $actor) {}
+    public function __construct(private readonly Client $client) {}
 
     public function resources(User $user, BookingPeriod $period): array
     {
-        return $this->actor->run($user, fn (): array => json_decode(
-            DB::scalar('select public.resource_availability(?::timestamptz, ?::timestamptz)', $period->bindings()),
-            true,
-            flags: JSON_THROW_ON_ERROR,
-        ));
+        [$start,$end] = $period->bindings();
+
+        return $this->client->rpc('resource_availability', ['p_start' => $start, 'p_end' => $end]);
     }
 
     public function resourcesFor(User $user, array $periods): array
     {
-        $intervals = array_values(array_map(fn (BookingPeriod $period) => $period->bindings(), $periods));
+        $result = [];
+        foreach ($periods as $key => $period) {
+            $result[$key] = $this->resources($user, $period);
+        }
 
-        return $this->actor->run($user, function () use ($periods, $intervals): array {
-            $rows = DB::select(<<<'SQL'
-                select public.resource_availability((item->>0)::timestamptz, (item->>1)::timestamptz) as resources
-                from jsonb_array_elements(?::jsonb) with ordinality as requested(item, position)
-                order by position
-                SQL, [json_encode($intervals, JSON_THROW_ON_ERROR)]);
-
-            return array_combine(array_keys($periods), array_map(
-                fn (object $row) => json_decode($row->resources, true, flags: JSON_THROW_ON_ERROR),
-                $rows,
-            ));
-        });
+        return $result;
     }
 
     public function week(User $user, Room $room, CarbonImmutable $start): array
     {
         $period = new BookingPeriod($start, $start->addDays(7));
-        $slots = $this->actor->run($user, fn (): array => DB::select(
-            'select starts_at, ends_at from public.room_schedule(?::uuid, ?::timestamptz, ?::timestamptz)',
-            [$room->id, ...$period->bindings()],
-        ));
+        [$begins,$ends] = $period->bindings();
+        $slots = $this->client->rpc('room_schedule', ['p_room' => $room->id, 'p_start' => $begins, 'p_end' => $ends]);
 
         $zone = $start->timezoneName;
-        $intervals = array_map(fn (object $slot): array => [
-            CarbonImmutable::parse($slot->starts_at)->timezone($zone),
-            CarbonImmutable::parse($slot->ends_at)->timezone($zone),
+        $intervals = array_map(fn (array $slot): array => [
+            CarbonImmutable::parse($slot['starts_at'])->timezone($zone),
+            CarbonImmutable::parse($slot['ends_at'])->timezone($zone),
         ], $slots);
         $days = [];
 

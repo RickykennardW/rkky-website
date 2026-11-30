@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EquipmentLoan extends Model
 {
+    use HttpReadModel;
+
     public $incrementing = false;
 
     public $timestamps = false;

@@ -1,11 +1,5 @@
 @php($admin = auth()->user()?->isAdmin())
 <section class="grid min-w-0 gap-4" x-data="roomMonitoring" data-url="{{ route('monitoring.snapshot') }}" aria-label="Status ruangan">
-    @if(config('campusspace.demo') && request()->routeIs('monitoring.index'))
-        <form method="post" action="{{ route('monitoring.sample') }}" class="justify-self-start">
-            @csrf
-            <button class="button button-secondary"><x-icon name="clock-3" class="size-4" /> Tampilkan contoh penggunaan</button>
-        </form>
-    @endif
     <p class="muted" role="status" x-show="!snapshot || error" x-text="error || 'Memuat status ruangan…'"></p>
     <template x-if="snapshot">
         <div class="grid min-w-0 gap-4">

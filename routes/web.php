@@ -17,20 +17,16 @@ Route::get('/health/campusspace', function (ProductionReadiness $readiness) {
 
     return response()->json([
         'app' => 'CampusSpace',
-        'mode' => config('campusspace.demo') ? 'demo' : 'normal',
+        'mode' => 'normal',
         'ready' => $ready,
         'release' => preg_match('/^[0-9a-f]{40}$/D', $release) ? $release : null,
     ], $ready ? 200 : 503)
         ->header('Cache-Control', 'no-store');
 })->name('health.campusspace');
 
-if (config('campusspace.demo')) {
-    require __DIR__.'/demo.php';
-
-    return;
-}
-
-Route::get('/', DashboardController::class)->name('dashboard');
+Route::view('/', 'home')->name('home');
+Route::get('/dashboard', DashboardController::class)->middleware(['auth', 'verified'])->name('dashboard');
+Route::get('/auth/confirm', [AuthController::class, 'verify'])->middleware('throttle:6,1')->name('verification.verify');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/login', [AuthController::class, 'loginForm'])->name('login');
@@ -40,10 +36,8 @@ Route::middleware('guest')->group(function (): void {
 });
 
 Route::middleware('auth')->group(function (): void {
-    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::post('/logout', [AuthController::class, 'logout'])->block()->name('logout');
     Route::get('/email/verify', [AuthController::class, 'verificationNotice'])->name('verification.notice');
-    Route::get('/email/verify/{id}/{hash}', [AuthController::class, 'verify'])
-        ->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
     Route::post('/email/verification-notification', [AuthController::class, 'resendVerification'])
         ->middleware('throttle:6,1')->name('verification.send');
 });

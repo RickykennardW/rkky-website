@@ -26,12 +26,6 @@
             <p class="muted">{{ $overdue }} terlambat dikembalikan · {{ $activeLoans }} belum kembali</p>
             @if($losses)<p class="text-sm text-warning">{{ $losses }} catatan pengembalian memerlukan pemeriksaan stok.</p>@endif
             <div class="mt-1 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-accent">
-                @if(config('campusspace.demo'))
-                    <a class="hover:underline" href="{{ route('equipment.index') }}">Lihat peralatan</a>
-                @else
-                    <a class="hover:underline" href="{{ route('admin.loans.index', ['status' => $overdue ? 'overdue' : 'active']) }}">Cek pengembalian</a>
-                    <a class="hover:underline" href="{{ route('admin.equipment.index') }}">Kelola peralatan</a>
-                @endif
             </div>
         </section>
     </div>
