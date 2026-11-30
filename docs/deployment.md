@@ -1,27 +1,14 @@
-# Deployment CampusSpace melalui HTTPS
+# Menjalankan CampusSpace di CloudPanel
 
-Dokumen ini menggantikan prosedur PDO/Demo Mode. Tidak ada deployment yang dilakukan dalam pekerjaan refactor lokal ini.
+Laravel memerlukan PHP 8.4, cURL/OpenSSL, file sessions dan file cache. Pasang Composer pada host, build Vite di CI. Simpan APP_KEY production yang sudah ada. Gunakan APP_ENV=production, APP_DEBUG=false, APP_URL=https://rkky.my.id, SESSION_DRIVER=file, SESSION_ENCRYPT=true, SESSION_SECURE_COOKIE=true, CACHE_STORE=file dan QUEUE_CONNECTION=sync. Isi SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, lalu aktifkan SUPABASE_REALTIME_ENABLED setelah migrasi sinyal dan pengujian subscription. Jangan memasang service_role pada frontend. Gunakan nama cookie khusus aplikasi. Hanya access token berumur pendek yang dikirim ke SDK Realtime melalui POST same-origin, CSRF dan no-store.
 
-## Konfigurasi server
+## Prasyarat cutover, sesudah persetujuan
 
-Pertahankan .env dan APP_KEY production yang sudah ada. Isi SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY yang valid. Gunakan APP_ENV=production, APP_DEBUG=false, APP_URL=https://rkky.my.id, SESSION_DRIVER=file, SESSION_ENCRYPT=true, SESSION_SECURE_COOKIE=true, CACHE_STORE=file, QUEUE_CONNECTION=sync. SUPABASE_SECRET_KEY tidak diperlukan oleh request aplikasi; biarkan kosong jika tidak ada tooling administratif yang ditinjau.
+1. Cadangkan konfigurasi vhost dan pastikan release lama masih sehat. Buat direktori rilis persisten di luar public, yaitu $HOME/campusspace-releases, serta symlink current yang menunjuk checkout lama $HOME/htdocs/rkky.my.id. Sediakan izin traverse untuk Nginx/PHP-FPM dan grup aplikasi. Akun deployment perlu menulis direktori rilis. Jangan memindahkan data lama.
+2. Minta operator CloudPanel memakai root $HOME/campusspace-releases/current/public (gunakan path absolut di Nginx) dan SCRIPT_FILENAME berdasarkan realpath agar FPM melihat release yang dipilih. Verifikasi konfigurasi dan health SHA lama lewat domain sebelum cutover. Periksa pembatasan open_basedir dan OPcache. Validasi permission shared storage/app/public, storage/app/private, framework/sessions, framework/cache/data, logs, serta group storage/framework/views dan bootstrap/cache di checkout lama.
+3. Konfigurasi Supabase email confirmation + SMTP, Site URL dan allowlist redirect. Template email menggunakan tautan HTTPS ke /auth/confirm dengan token_hash dan type=signup. Mask query string path ini pada semua access log, proxy, analytics dan APM. Uji pengiriman ke alamat yang diotorisasi. Login, logout, refresh dan dashboard harus diuji lagi dengan Student serta Admin.
+4. Database: gunakan preflight 202612010000 lalu 202612010001 di supabase/review hanya setelah review, backup terbaru dan persetujuan. Transition HTTPS lama sudah applied. Sinyal hanya memuat timestamp, SELECT authenticated; event UPDATE meminta client memuat data kembali melalui otorisasi aplikasi. Test backend dan izin publikasi secara terpisah dari koneksi WebSocket. Admin ditetapkan oleh DBA melalui UUID akun terkonfirmasi yang disetujui, dalam transaksi yang memverifikasi satu profil Student serta satu baris berubah. Catat tindakan dan uji penolakan Admin untuk Student biasa.
+5. Workflow memvalidasi commit, mengunduh aset dengan SHA sama, mengirim ke host SSH terverifikasi dan memeriksa tip main. Script membangun direktori rilis baru memakai kode dan dependency terpisah, symlink .env dan storage persisten. Hanya setelah readiness berhasil, symlink current diganti secara atomik. SHA, mode dan HTML diperiksa melalui HTTPS. Kegagalan health setelah switch mengembalikan pointer sebelumnya. Diperlukan latihan rollback pada staging dengan konfigurasi FPM yang sama sebelum release pertama.
+6. Pemulihan manual: pilih target current sebelumnya yang diketahui kompatibel dan sehat. Dalam lock deployment, ganti current melalui rename symlink sementara pada filesystem yang sama, lalu verifikasi health, aset dan data yang terlihat. Pertahankan direktori release sebelumnya sampai verifikasi selesai. Jangan rollback database sebagai bagian dari rollback aplikasi. SQL 202612010002 khusus menghentikan sinyal/trigger baru dan menjaga data yang ada. Singleton yang dipensiunkan membutuhkan review sebelum aktivasi ulang.
 
-PHP 8.4 memerlukan ekstensi Laravel dan cURL; pdo_pgsql tidak diperlukan. Folder storage dan bootstrap/cache harus dapat ditulis oleh site user dengan ownership yang benar. Jangan gunakan chmod 777. Node hanya dipakai pada CI untuk membangun Vite.
-
-## Gerbang sebelum merge
-
-Selesaikan checklist terbaru dalam SUPABASE-SQL-TRANSITION.md, termasuk audit definisi RPC live, review SQL, registrasi akun baru dengan role Student, pengujian integrasi terisolasi, template email dan konfigurasi session. Administrator database menjalankan SQL secara terpisah hanya sesudah persetujuan. Script PHP tidak menjalankan migration.
-
-Jangan mengaktifkan atau menjalankan script provisioning lama: sekarang script tersebut berhenti dengan instruksi review dan tidak menyentuh .env.
-
-## Alur workflow setelah disetujui
-
-Push main / PR menjalankan CI dengan ekstensi PostgreSQL dinonaktifkan: validasi Composer, tests HTTP dan Unit, compile Blade dan build Vite. Deployment hanya dari main setelah CI berhasil. Tidak ada push atau merge pada pekerjaan lokal ini.
-
-SSH memakai secrets yang sudah ada dan verified known hosts, StrictHostKeyChecking, timeout dan tiga upaya koneksi awal. Jangan mengganti SSL verification atau menambahkan echo credentials. Deployment terkunci, memeriksa tip main dan ancestry, memasang dependency di temporary worktree, memeriksa Supabase HTTPS serta aset, lalu fast-forward checkout. Tidak ada migrate, reset DB atau key generation production. Health check memvalidasi release SHA, aset, endpoint Auth dan homepage HTTPS.
-
-Endpoint health bukan bukti bahwa seluruh RPC/RLS benar. Pemeriksaan schema dan skenario authorization harus lulus di development sebelum persetujuan merge. Pada kegagalan setelah checkout berubah, inspeksi langkah gagal; jangan otomatis mengulang transaksi booking atau migration. Rollback aplikasi melalui revert yang ditinjau, bukan rollback data.
-
-## Logging callback email
-
-Template konfirmasi Supabase menggunakan `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`. Daftarkan Site URL yang tepat. Endpoint menukar hash di server, menyimpan token di session terenkripsi lalu redirect ke dashboard. Untuk mencegah hash verifikasi masuk log URL, konfigurasikan CloudPanel/Nginx agar query pada `/auth/confirm` tidak dicatat, dan jangan pasang analytics pada endpoint tersebut. Uji email di development sebelum produksi.
+Health memeriksa manifest, aset dan reachability Auth. CI lokal dan health tidak menguji delivery SMTP, subscription dua akun atau transaksi dengan JWT production. Lihat CAMPUSSPACE_FINALIZATION_REPORT.md.

@@ -24,6 +24,9 @@ class ProductionReadiness
         if (config('session.driver') !== 'file' || config('cache.default') !== 'file' || config('queue.default') !== 'sync') {
             $issues[] = 'Use file sessions/cache and synchronous jobs.';
         }
+        if (! config('campusspace.realtime_enabled')) {
+            $issues[] = 'Enable the reviewed Realtime signal before production cutover.';
+        }
         if (! config('session.secure') || ! config('session.encrypt')) {
             $issues[] = 'Enable secure cookies and session encryption.';
         }
@@ -33,7 +36,10 @@ class ProductionReadiness
             }
         }
         try {
-            app(Client::class)->request('GET', 'auth/v1/settings');
+            $settings = app(Client::class)->request('GET', 'auth/v1/settings');
+            if (($settings['mailer_autoconfirm'] ?? true) || ($settings['disable_signup'] ?? true)) {
+                $issues[] = 'Verify email confirmation and public signup settings before deployment.';
+            }
         } catch (HttpException $e) {
             $issues[] = 'Supabase HTTPS readiness failed.';
         }

@@ -29,14 +29,16 @@ final class AuthSession
         return false;
     }
 
-    public function store(array $result): void
+    public function store(array $result, bool $newLogin = true): void
     {
         abort_unless(is_string($result['access_token'] ?? null) && is_string($result['refresh_token'] ?? null), 503);
         session()->put('supabase', [
             'access_token' => $result['access_token'], 'refresh_token' => $result['refresh_token'],
             'expires_at' => now()->timestamp + (int) ($result['expires_in'] ?? 3600),
         ]);
-        session()->regenerate();
+        if ($newLogin) {
+            session()->regenerate(true);
+        }
     }
 
     public function user(Request $request): ?User
@@ -48,7 +50,7 @@ final class AuthSession
             if ((int) session('supabase.expires_at') <= now()->timestamp + 60) {
                 $this->store($this->client->request('POST', 'auth/v1/token', [
                     'grant_type' => 'refresh_token', 'refresh_token' => session('supabase.refresh_token'),
-                ]));
+                ]), newLogin: false);
             }
             $identity = $this->client->request('GET', 'auth/v1/user', [], $this->client->token());
             $id = $identity['id'] ?? null;

@@ -10,6 +10,9 @@ import { bookingForm } from "./booking-form";
 import { roomPlanner } from "./room-planner";
 import { roomMonitoring } from "./room-monitoring";
 
+import { campusRealtime } from "./campus-realtime";
+
+Alpine.data("campusRealtime", () => campusRealtime());
 Alpine.data("bookingForm", bookingForm);
 Alpine.data("roomPlanner", roomPlanner);
 Alpine.data("roomMonitoring", roomMonitoring);

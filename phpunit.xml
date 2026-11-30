@@ -25,5 +25,6 @@
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4" force="true"/>
 
+        <env name="SUPABASE_REALTIME_ENABLED" value="false" force="true"/>
     </php>
 </phpunit>

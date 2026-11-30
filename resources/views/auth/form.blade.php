@@ -16,8 +16,6 @@
                 <label class="label">Kata sandi<input class="input" name="password" type="password" autocomplete="{{ $registering ? 'new-password' : 'current-password' }}" required @if($registering) minlength="8" maxlength="72" @endif></label>
                 @if($registering)
                     <label class="label">Ulangi kata sandi<input class="input" name="password_confirmation" type="password" autocomplete="new-password" required minlength="8" maxlength="72"></label>
-                @else
-                    <label class="flex items-center gap-2 text-sm text-muted"><input class="checkbox" type="checkbox" name="remember" value="1"> Ingat saya</label>
                 @endif
                 <button type="submit" class="button button-primary">{{ $registering ? 'Daftar' : 'Masuk' }} <x-icon name="arrow-right" class="size-4" /></button>
             </form>

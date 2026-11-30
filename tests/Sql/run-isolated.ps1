@@ -10,6 +10,7 @@ if (Get-NetTCPConnection -LocalPort 55439 -State Listen -ErrorAction SilentlyCon
     throw 'Port 55439 is in use. This script will not touch an existing PostgreSQL server.'
 }
 $taskWork = [IO.Path]::GetFullPath((Join-Path $taskRepo 'work/pg-isolated'))
+New-Item -ItemType Directory -Force -Path $taskWork | Out-Null
 $taskCluster = [IO.Path]::GetFullPath((Join-Path $taskWork ('run-' + [guid]::NewGuid().ToString('N'))))
 if (!$taskCluster.StartsWith($taskWork + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid test cluster path' }
 New-Item -ItemType Directory -Force -Path $taskCluster | Out-Null

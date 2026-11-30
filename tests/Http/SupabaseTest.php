@@ -285,4 +285,21 @@ class SupabaseTest extends TestCase
         Http::fake(['*/rest/v1/bookings*' => Http::response(['code' => 'PGRST200'], 400)]);
         $this->withSession($this->sessionTokens())->get('/dashboard')->assertStatus(502)->assertSessionHas('supabase.access_token');
     }
+    public function test_realtime_uses_only_authenticated_access_token_and_is_not_cached(): void
+    {
+        config(['campusspace.realtime_enabled' => true]);
+        $this->fakeIdentity();
+        $this->postJson('/realtime/session')->assertUnauthorized();
+        $response = $this->withSession($this->sessionTokens())->postJson('/realtime/session')->assertOk()
+            ->assertJsonPath('access_token', 'user-token')->assertJsonMissingPath('refresh_token');
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
+
+    public function test_invalid_email_has_safe_form_feedback(): void
+    {
+        Http::fake(['*/auth/v1/signup' => Http::response(['error_code' => 'email_address_invalid'], 400)]);
+        $this->from('/register')->post('/register', ['full_name' => 'Student', 'email' => 'student@example.test',
+            'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
+            ->assertRedirect('/register')->assertSessionHasErrors('email');
+    }
 }

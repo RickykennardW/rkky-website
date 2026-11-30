@@ -43,6 +43,15 @@ Route::middleware('auth')->group(function (): void {
 });
 
 Route::middleware(['auth', 'verified'])->group(function (): void {
+    Route::post('/realtime/session', function () {
+        abort_unless(config('campusspace.realtime_enabled'), 404);
+
+        return response()->json([
+            'access_token' => session('supabase.access_token'),
+            'expires_at' => session('supabase.expires_at'),
+        ])->header('Cache-Control', 'private, no-store');
+    })->middleware('throttle:12,1')->name('realtime.session');
+
     require __DIR__.'/scheduling.php';
 
     Route::get('/rooms', [CatalogController::class, 'rooms'])->name('rooms.index');

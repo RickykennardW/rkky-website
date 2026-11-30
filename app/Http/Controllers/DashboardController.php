@@ -27,7 +27,11 @@ class DashboardController extends Controller
         $bookings = ReadQuery::dashboardBookings()->ownedBy($user)
             ->orderByDesc('starts_at')->limit(3)->get();
 
+        $active = ReadQuery::dashboardBookings()->ownedBy($user)->where('status', 'approved')
+            ->where('ends_at', '>', now())->orderBy('starts_at')->limit(3)->get();
+
         return view('dashboard', [
+            'active' => $active,
             'user' => $user,
             'bookings' => $bookings,
         ]);

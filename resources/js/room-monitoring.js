@@ -1,11 +1,17 @@
+
+
 export function roomMonitoring() {
   return {
     snapshot: null,
     error: "",
+    realtimeStatus: "fallback",
     time: 0,
     anchor: 0,
     retryAt: 0,
     controller: null,
+    refreshPending: false,
+    destroyed: false,
+
     tickTimer: null,
     refreshTimer: null,
     visibilityListener: null,
@@ -18,20 +24,27 @@ export function roomMonitoring() {
       document.addEventListener("visibilitychange", this.visibilityListener);
       this.tickTimer = setInterval(() => this.tick(), 1000);
       this.refreshTimer = setInterval(() => {
-        if (!document.hidden) this.refresh();
+        if (!document.hidden && this.realtimeStatus !== "connected") this.refresh();
       }, 45000);
+
       this.refresh();
     },
 
     destroy() {
+      this.destroyed = true;
+
       clearInterval(this.tickTimer);
       clearInterval(this.refreshTimer);
       document.removeEventListener("visibilitychange", this.visibilityListener);
       this.controller?.abort();
+
     },
 
     async refresh() {
-      if (this.controller) return;
+      if (this.controller) {
+        this.refreshPending = true;
+        return;
+      }
       const started = performance.now();
       const controller = new AbortController();
       this.controller = controller;
@@ -59,6 +72,10 @@ export function roomMonitoring() {
         clearTimeout(timeout);
         this.controller = null;
         this.retryAt = performance.now() + (this.error ? 5000 : 1000);
+        if (this.refreshPending && !this.destroyed) {
+          this.refreshPending = false;
+          this.refresh();
+        }
       }
     },
 

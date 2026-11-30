@@ -26,7 +26,11 @@ final class Client
                 ->when($token !== null, fn ($http) => $http->withToken($token))
                 ->withoutRedirecting()->connectTimeout(5)->timeout(20)
                 ->send($method, $url.'/'.$path.($path === 'auth/v1/token' ? '?grant_type='.rawurlencode($data['grant_type'] ?? 'password') : ''), strtoupper($method) === 'GET' ? ['query' => $data] : ['json' => $data]);
-        } catch (ConnectionException) {
+        } catch (ConnectionException $error) {
+            if (str_contains($error->getMessage(), 'cURL error 28')) {
+                Log::notice('Supabase request timed out', ['endpoint' => $path]);
+                throw new ServiceException(504, 'Waktu koneksi habis. Periksa status sebelum mengulang transaksi.');
+            }
             throw new ServiceException(503, 'Supabase could not be reached. Check the operation status before retrying.');
         }
         if ($response->successful()) {
@@ -49,7 +53,9 @@ final class Client
         ]);
         if ($status === 429) {
             $retry = (string) $response->header('Retry-After');
-            $seconds = ctype_digit($retry) ? min((int) $retry, 86400) : null;
+            $deadline = \DateTimeImmutable::createFromFormat(DATE_RFC7231, $retry, new \DateTimeZone('UTC'));
+            $seconds = ctype_digit($retry) ? min((int) $retry, 86400)
+                : ($deadline ? max(0, min(86400, $deadline->getTimestamp() - time())) : null);
             throw new ServiceException(429, 'Terlalu banyak permintaan. '.($seconds === null
                 ? 'Coba lagi nanti.' : "Coba lagi dalam {$seconds} detik."), null,
                 $seconds === null ? [] : ['Retry-After' => (string) $seconds]);
@@ -89,6 +95,9 @@ final class Client
         $message = (string) $response->json('message', '');
         foreach ($messages as $code => $safe) {
             if ($message === $code) {
+                if (request()->route() && request()->isMethod('GET')) {
+                    throw new ServiceException(502, 'Data belum dapat dimuat.');
+                }
                 throw ValidationException::withMessages(['operation' => $safe]);
             }
         }

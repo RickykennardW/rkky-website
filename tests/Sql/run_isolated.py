@@ -57,6 +57,11 @@ fingerprint="select md5(string_agg(row_to_json(b)::text,'|' order by id)) from p
 def scalar(query):
  r=subprocess.run(args+['-d',DB,'-At','-c',query],encoding='utf-8',capture_output=True,env=env,check=True)
  return r.stdout.strip()
+sql("create publication supabase_realtime;", "test_publication")
+file("supabase/review/202612010000_signal_preflight.sql", "signal_preflight")
+file("supabase/review/202612010001_signal.sql", "signal_install")
+file("tests/Sql/realtime.sql", "signal_behavior")
+file("supabase/review/202612010002_signal_rollback.sql", "signal_retire")
 before=scalar(fingerprint)
 file('supabase/review/202611260003_rollback.sql','rollback')
 assert before==scalar(fingerprint),'Rollback changed booking contents'
