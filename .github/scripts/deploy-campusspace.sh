@@ -22,6 +22,8 @@ current="$root/current"
 diagnostic "PASS phase=$phase current symlink and environment prerequisites"
 
 previous=$(realpath -e -- "$current")
+# CloudPanel may enforce same-owner symlinks, including the first legacy baseline.
+[[ "$(stat -c %u -- "$current")" == "$(stat -Lc %u -- "$current")" ]] || fail "current symlink and release owner differ; prepare a same-owner baseline before cutover"
 [[ "$previous" == "$project" || "$previous" == "$(realpath -- "$root")"/release.* ]]
 cd "$project"
 [[ "$(git symbolic-ref --short HEAD)" == main && -z "$(git ls-files -- .env)" ]]

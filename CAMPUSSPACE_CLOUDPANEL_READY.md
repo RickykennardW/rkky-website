@@ -173,3 +173,28 @@ Default ACL setgid pada direktori hanya membantu pemilikan grup. File cache lama
 ## Handoff
 
 Tidak ada konfigurasi CloudPanel atau environment production yang diubah dalam pekerjaan ini. Main dan baseline tetap tersedia. CI terbaru serta URL PR patch dilaporkan bersama handoff; persetujuan publish patch ini tidak mengizinkan merge/deploy. Kesiapan ini menyelesaikan source serta runbook Laravel/Actions/CloudPanel dan mempertahankan blocker eksternal secara eksplisit.
+
+
+## Finalisasi repository dan host — 1 Desember 2026
+
+PR #3 sudah di-merge ke main. PR #2 ditutup tanpa merge redundan. Checkpoint runtime ada dalam main; delapan tambahan historis PR #2 serta seluruh refs disimpan dalam bundle privat terverifikasi di luar repository sebelum branch lama dihapus. Hanya branch main dipertahankan pada lokal dan remote. Working tree utama disinkronkan melalui fast-forward, .env lokal dipertahankan byte demi byte, dan worktree lama dipertahankan dalam keadaan detached agar file ignored serta data test tetap tersedia.
+
+SESSION_ENCRYPT pada environment production kini true setelah backup privat baru diverifikasi. APP_KEY tetap sama. Direktori shared public/private/sessions/cache/logs mendapat group-write/setgid secara terarah; isi file tidak diubah. Probe singkat FPM membuktikan semua shared path tersebut writable oleh UID 1205. File probe dihapus sesudah pemeriksaan.
+
+### Root dan baseline awal yang kompatibel
+
+Penggantian root pertama sempat memberi 404. Root lama langsung dipulihkan dan health kembali 200. Log Nginx mencatat Too many levels of symbolic links; pointer current milik rkkyweb sementara direktori checkout baseline milik rkky. Pola ini konsisten dengan pembatasan ownership symlink, bukan loop filesystem karena readlink -e berhasil.
+
+Solusi yang diterapkan mempertahankan pembatasan host: source SHA de9bfe4, vendor, aset dan config cache baseline disalin ke release milik rkkyweb dengan grup rkky di bawah release root, lalu .env dan storage diarahkan ke baseline asli. Direktori checkout asli tidak dipindah atau dihapus. Pointer serta target kini memiliki UID yang sama. Path baseline aktif tercatat secara privat pada backup konfigurasi server. Script deployment kini memeriksa ownership tersebut sebelum melanjutkan.
+
+CloudPanel Root Directory sekarang .campusspace-releases/current/public. Vhost tetap memakai placeholder root untuk kedua block yang sudah ada; hanya SCRIPT_FILENAME diubah menjadi $realpath_root$fastcgi_script_name. SSL, redirect, port dan proxy tidak diubah. Template vhost awal dicadangkan privat sebelum perubahan.
+
+Verifikasi akhir melalui probe FPM: current_docroot=true, physical_script=true, UID=1205. Homepage, dua aset terpilih dan health memberi 200. SHA aktif tetap de9bfe4 dan mode demo sebagai baseline pemulihan. Tidak ada bypass readiness, RLS atau perubahan schema/data Supabase.
+
+### Pipeline otomatis dan blocker eksternal
+
+Push/merge main otomatis menjalankan satu workflow: Laravel/JS/Vite dan SQL terisolasi, kemudian deploy dengan lock dan health/rollback. Tidak ada environment approval manual per push. Main run 46559952315 lulus kedua job validasi. Deploy berjalan sampai production-readiness lalu berhenti sebelum switch dengan tiga pesan: flag Realtime belum enabled, auto-confirm email masih aktif, dan schema signal belum tersedia.
+
+Anggota tim menyelesaikan preflight/migration signal yang sudah direview, publikasi Realtime, Auth/SMTP serta verifikasi email. Setelah itu SUPABASE_REALTIME_ENABLED=true perlu ditetapkan pada .env production dan workflow pada tip main dijalankan kembali. Jangan mengulangi transition HTTPS lama. Tidak ada perubahan source yang diperlukan untuk menghapus gerbang ini. Status run pada commit akhir dapat dilihat di halaman Actions main.
+
+Contoh rollback pada bagian sebelumnya yang menunjuk checkout langsung hanya valid untuk vhost/root awal. Setelah persiapan same-owner ini, gunakan previous release target yang dicatat dalam backup konfigurasi atau pulihkan root vhost lama dahulu. Jangan mengarahkan current ke checkout dengan owner berbeda dan menganggap pemeriksaan Nginx akan menerimanya.
