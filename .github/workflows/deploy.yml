@@ -33,6 +33,8 @@ jobs:
           composer install --no-interaction --prefer-dist --no-progress
           php artisan key:generate --no-interaction
           npm ci
+      - name: Simulate release switch and rollback without production access
+        run: python3 tests/Deployment/test_release.py
       - name: Validate routes, views, and booking workflows
         run: |
           php artisan config:cache
@@ -107,7 +109,9 @@ jobs:
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           DEPLOY_MODE: normal
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          deploy_phase=validate-ssh-inputs
+          trap 'code=$?; echo "[campusspace] ERROR phase=$deploy_phase line=$LINENO exit=$code" | tee -a "$RUNNER_TEMP/campusspace-deploy-diagnostics.log" >&2; exit "$code"' ERR
           for name in SSH_HOST SSH_USERNAME SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Set the GitHub Actions secret $name."
@@ -141,8 +145,20 @@ jobs:
 
           target="$SSH_USERNAME@$SSH_HOST"
           tar -C public/build -czf "$ssh_dir/assets.tar.gz" .
+          deploy_phase=create-remote-staging
           stage=$(ssh "${ssh_options[@]}" "$target" 'mktemp -d /tmp/campusspace-deploy.XXXXXXXX')
           [[ "$stage" =~ ^/tmp/campusspace-deploy\.[A-Za-z0-9]{8}$ ]]
+          deploy_phase=upload-validated-artifact
           scp "${ssh_options[@]}" .github/scripts/deploy-campusspace.sh "$ssh_dir/assets.tar.gz" "$target:$stage/"
           [[ "$DEPLOY_MODE" == normal ]]
-          ssh "${ssh_options[@]}" "$target" bash "$stage/deploy-campusspace.sh" "$GITHUB_SHA" "$stage" "$DEPLOY_MODE"
+          deploy_phase=remote-release-script
+          ssh "${ssh_options[@]}" "$target" bash "$stage/deploy-campusspace.sh" "$GITHUB_SHA" "$stage" "$DEPLOY_MODE" \
+            2>&1 | tee >(awk '/^\[campusspace\]/ {print; fflush()}' > "$RUNNER_TEMP/campusspace-deploy-diagnostics.log")
+      - name: Preserve safe deployment failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: deployment-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/campusspace-deploy-diagnostics.log
+          if-no-files-found: warn
+          retention-days: 7

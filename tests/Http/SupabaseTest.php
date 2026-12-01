@@ -302,4 +302,23 @@ class SupabaseTest extends TestCase
             'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
             ->assertRedirect('/register')->assertSessionHasErrors('email');
     }
+    public function test_readiness_rejects_missing_realtime_schema(): void
+    {
+        Http::fake([
+            '*/auth/v1/settings' => Http::response(['mailer_autoconfirm' => false, 'disable_signup' => false]),
+            '*/rest/v1/campusspace_status_signal*' => Http::response(['code' => 'PGRST205'], 404),
+        ]);
+        $issues = app(\App\Services\ProductionReadiness::class)->issues(true);
+        $this->assertContains('Realtime signal schema is unavailable; ask the database owner to review the approved SQL.', $issues);
+    }
+
+    public function test_readiness_accepts_anonymous_denial_on_existing_signal(): void
+    {
+        Http::fake([
+            '*/auth/v1/settings' => Http::response(['mailer_autoconfirm' => false, 'disable_signup' => false]),
+            '*/rest/v1/campusspace_status_signal*' => Http::response(['code' => '42501'], 401),
+        ]);
+        $issues = app(\App\Services\ProductionReadiness::class)->issues(true);
+        $this->assertNotContains('Realtime signal schema is unavailable; ask the database owner to review the approved SQL.', $issues);
+    }
 }

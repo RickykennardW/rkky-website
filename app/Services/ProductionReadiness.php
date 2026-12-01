@@ -43,6 +43,19 @@ class ProductionReadiness
         } catch (HttpException $e) {
             $issues[] = 'Supabase HTTPS readiness failed.';
         }
+        if ($withSchema) {
+            try {
+                app(Client::class)->request('GET', 'rest/v1/campusspace_status_signal', [
+                    'select' => 'singleton', 'limit' => 0,
+                ]);
+            } catch (HttpException $error) {
+                // Auth settings separately verifies URL/key reachability.
+                // Anon access denial occurs after PostgREST query planning.
+                if (! in_array($error->getStatusCode(), [401, 403], true)) {
+                    $issues[] = 'Realtime signal schema is unavailable; ask the database owner to review the approved SQL.';
+                }
+            }
+        }
         if ($withSchema && ! $this->applicationReady()) {
             $issues[] = 'Vite assets are missing.';
         }

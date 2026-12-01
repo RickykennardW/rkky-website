@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 022
+phase=arguments
+diagnostic() { printf '[campusspace] %s\n' "$*" >&2; }
+fail() { diagnostic "FAIL phase=$phase reason=$1"; exit 1; }
+# Never print commands or environment values: they can include credentials.
+trap 'code=$?; diagnostic "ERROR phase=$phase line=$LINENO exit=$code"' ERR
 revision="${1:-}"
 stage="${2:-}"
 mode=normal
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$stage" =~ ^/tmp/campusspace-deploy\.[A-Za-z0-9]{8}$ ]]
 [[ "$(realpath -- "$stage")" == "$stage" && -s "$stage/assets.tar.gz" && "${3:-normal}" == normal ]]
+phase=host-prerequisites
 project=$(realpath -- "$HOME/htdocs/rkky.my.id")
-root="$HOME/campusspace-releases"
+root="$(dirname -- "$project")/.campusspace-releases"
 current="$root/current"
-[[ -L "$current" && -r "$project/.env" && -d "$project/.git" ]]
+[[ -L "$current" ]] || fail "current symlink missing; operator must prepare atomic release root and CloudPanel document root"
+[[ -r "$project/.env" ]] || fail "production environment file is not readable"
+[[ -d "$project/.git" ]] || fail "deployment checkout is not a Git directory"
+[[ -w "$root" ]] || fail "release root is not writable"
+diagnostic "PASS phase=$phase current symlink and environment prerequisites"
+
 previous=$(realpath -e -- "$current")
 [[ "$previous" == "$project" || "$previous" == "$(realpath -- "$root")"/release.* ]]
 cd "$project"
@@ -19,7 +30,7 @@ case "$(git remote get-url origin)" in
     *) exit 1 ;;
 esac
 exec 9>"$root/deploy.lock"
-flock -n 9
+flock -n 9 || fail "another deployment holds the release lock"
 # CloudPanel must route /public through current before the first automated switch.
 previous_sha=$(cat "$previous/storage/app/campusspace-release")
 [[ "$previous_sha" =~ ^[0-9a-f]{40}$ ]]
@@ -27,16 +38,20 @@ previous_healthy() {
     curl -fsS --max-time 15 https://rkky.my.id/health/campusspace |
         php -r '$h=json_decode(stream_get_contents(STDIN),true); exit(($h["ready"]??false) && ($h["release"]??null)===$argv[1] ? 0 : 1);' "$previous_sha"
 }
+phase=previous-health
 previous_healthy
+diagnostic "PASS phase=$phase"
 check_tip() {
     GIT_TERMINAL_PROMPT=0 git -C "$project" fetch --no-tags origin refs/heads/main
     [[ "$(git -C "$project" rev-parse FETCH_HEAD)" == "$revision" ]]
 }
+phase=validate-revision
 check_tip
 git merge-base --is-ancestor "$previous_sha" "$revision"
+phase=prepare-release
 release=$(mktemp -d "$root/release.XXXXXXXX")
 # Keep this directory traversable for the site PHP-FPM group and web server.
-chmod 755 "$release"
+chmod 2750 "$release"
 switch_to() {
     ln -s -- "$1" "$release/.switch"
     mv -Tf -- "$release/.switch" "$current"
@@ -45,22 +60,32 @@ finish() {
     result=$?
     trap - EXIT
     if ((result != 0)) && [[ "$(readlink -- "$current")" == "$release" ]]; then
-        switch_to "$previous"
+        diagnostic "ROLLBACK phase=$phase restoring previous pointer"
+        if ! switch_to "$previous"; then
+            diagnostic "FAIL phase=rollback operator intervention required"
+            exit "$result"
+        fi
         previous_healthy || printf 'Rollback switched back; previous health needs operator review.\n' >&2
     fi
     rm -rf -- "$stage"
     exit "$result"
 }
 trap finish EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 # Deploy the reviewed object into a fresh directory. Keep the previous tree intact.
 git archive "$revision" | tar -x -C "$release"
 cd "$release"
 ln -s -- "$project/.env" .env
 mkdir -p public/build
+# Keep prior hashed assets usable for pages opened just before cutover.
+[[ -d "$previous/public/build/assets" ]] || fail "previous asset baseline is unavailable"
+mkdir -p public/build/assets
+cp -a -- "$previous/public/build/assets/." public/build/assets/
 tar -xzf "$stage/assets.tar.gz" -C public/build --no-same-owner --no-same-permissions
 [[ -s public/build/manifest.json ]]
 for shared in storage/app/public storage/app/private storage/framework/sessions storage/framework/cache/data storage/logs; do
-    [[ -d "$project/$shared" && -w "$project/$shared" ]]
+    [[ -d "$project/$shared" && -w "$project/$shared" ]] || fail "shared directory missing or not writable: $shared"
     # Git archives can contain placeholder files; move only fresh release directories.
     if [[ -e "$shared" ]]; then mv -- "$shared" "$stage/placeholder-${shared//\//-}"; fi
     mkdir -p "$(dirname "$shared")"
@@ -72,12 +97,19 @@ for path in storage/framework/views bootstrap/cache; do
     chgrp --reference="$project/$path" "$path"
     chmod 2770 "$path"
 done
+phase=install-dependencies
 composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress
+phase=cache-release
 php artisan optimize --except=views --no-interaction
+phase=production-readiness
 php artisan campusspace:check-production --mode=normal --schema --no-interaction
 printf '%s\n' "$revision" > storage/app/campusspace-release
+phase=revalidate-revision
 check_tip
+phase=cutover
 switch_to "$release"
+diagnostic "PASS phase=$phase"
+phase=verify-release
 verify_https() {
     local path="$1" destination="$2" status result
     if status=$(curl --silent --show-error --max-time 20 --retry 1 --retry-max-time 25 \
@@ -99,7 +131,7 @@ verify_https() {
     fi
 }
 
-printf 'CampusSpace %s is installed in the server checkout. Verifying the public domain.\n' "$revision"
+printf 'CampusSpace %s is prepared as an isolated release. Verifying the public domain.\n' "$revision"
 verify_https /health/campusspace "$stage/health.json"
 php -r '
 $health = json_decode(stream_get_contents(STDIN), true);
