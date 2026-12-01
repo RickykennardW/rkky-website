@@ -4,85 +4,61 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
-use App\Services\Accounts;
-use Illuminate\Auth\Events\Registered;
-use Illuminate\Foundation\Auth\EmailVerificationRequest;
-use Illuminate\Http\RedirectResponse;
+use App\Services\Supabase\AuthSession;
+use App\Services\Supabase\Client;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
 
 class AuthController extends Controller
 {
-    public function loginForm(): View
+    public function loginForm()
     {
         return view('auth.form', ['registering' => false]);
     }
 
-    public function registerForm(): View
+    public function registerForm()
     {
         return view('auth.form', ['registering' => true]);
     }
 
-    public function login(LoginRequest $request, Accounts $accounts): RedirectResponse
+    public function login(LoginRequest $request, AuthSession $auth)
     {
-        $credentials = $request->safe()->only(['email', 'password']);
-        $remember = $request->boolean('remember');
-
-        if (! Auth::attempt($credentials, $remember)) {
-            $user = $accounts->linkLegacyAccount($credentials['email'], $credentials['password']);
-
-            if (! $user) {
-                throw ValidationException::withMessages(['email' => 'These credentials could not be verified.']);
-            }
-
-            Auth::login($user, $remember);
-        }
-
-        $request->session()->regenerate();
+        $auth->login($request->validated('email'), $request->validated('password'));
 
         return redirect()->intended(route('dashboard'));
     }
 
-    public function register(RegisterRequest $request, Accounts $accounts): RedirectResponse
+    public function register(RegisterRequest $request, AuthSession $auth)
     {
         $data = $request->validated();
-        $user = $accounts->register($data['full_name'], $data['email'], $data['password']);
-        Auth::login($user);
-        $request->session()->regenerate();
-        event(new Registered($user));
+        $active = $auth->register($data['full_name'], $data['email'], $data['password']);
 
-        return redirect()->route('dashboard')->with('status', 'Your CampusSpace account is ready.');
+        return redirect()->route($active ? 'dashboard' : 'login')->with('status', $active ? 'Akun siap digunakan.' : 'Periksa email untuk verifikasi, lalu masuk.');
     }
 
-    public function logout(Request $request): RedirectResponse
+    public function logout(AuthSession $auth)
     {
-        Auth::logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        $auth->logout();
 
-        return redirect()->route('login');
+        return redirect()->route('home');
     }
 
-    public function verificationNotice(Request $request): View|RedirectResponse
+    public function verificationNotice()
     {
-        return $request->user()->hasVerifiedEmail() ? redirect()->route('dashboard') : view('auth.verify');
+        return view('auth.verify');
     }
 
-    public function verify(EmailVerificationRequest $request): RedirectResponse
+    public function resendVerification(Request $request, Client $client)
     {
-        $request->fulfill();
+        $client->request('POST', 'auth/v1/resend', ['type' => 'signup', 'email' => $request->user()->email]);
 
-        return redirect()->route('dashboard')->with('status', 'Your email has been verified.');
+        return back()->with('status', 'Periksa email untuk tautan verifikasi.');
     }
 
-    public function resendVerification(Request $request): RedirectResponse
+    public function verify(Request $request, Client $client, AuthSession $auth)
     {
-        if (! $request->user()->hasVerifiedEmail()) {
-            $request->user()->sendEmailVerificationNotification();
-        }
+        $data = $request->validate(['token_hash' => ['required', 'string', 'max:2048'], 'type' => ['required', 'in:signup,email']]);
+        $auth->store($client->request('POST', 'auth/v1/verify', $data));
 
-        return back()->with('status', 'A verification link has been sent.');
+        return redirect()->route('dashboard');
     }
 }

@@ -5,13 +5,12 @@ namespace App\Models;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Notifications\Notifiable;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
-    use HasFactory, Notifiable;
+    use HasFactory;
+    use HttpReadModel;
 
     protected $table = 'campus_private.users';
 
@@ -33,11 +32,6 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->belongsTo(Profile::class, 'id');
     }
 
-    public function notifications(): MorphMany
-    {
-        return $this->morphMany(CampusNotification::class, 'notifiable')->latest();
-    }
-
     public function isAdmin(): bool
     {
         return $this->profile?->role === 'admin';
@@ -45,6 +39,6 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function hasVerifiedEmail(): bool
     {
-        return ! config('campusspace.verify_email') || $this->email_verified_at !== null;
+        return $this->email_verified_at !== null;
     }
 }

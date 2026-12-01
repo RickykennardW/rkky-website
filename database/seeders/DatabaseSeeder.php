@@ -6,8 +6,5 @@ use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    public function run(): void
-    {
-        $this->call(DemoCatalogSeeder::class);
-    }
+    public function run(): void {}
 }

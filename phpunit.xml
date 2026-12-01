@@ -3,10 +3,12 @@
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php" colors="true">
     <testsuites>
-        <testsuite name="Feature"><directory>tests/Feature</directory></testsuite>
+        <testsuite name="Http"><directory>tests/Http</directory></testsuite>
         <testsuite name="Unit"><directory>tests/Unit</directory></testsuite>
     </testsuites>
     <php>
+        <env name="SUPABASE_URL" value="https://testproject.supabase.co" force="true"/>
+        <env name="SUPABASE_PUBLISHABLE_KEY" value="sb_publishable_test" force="true"/>
         <env name="APP_ENV" value="testing" force="true"/>
         <env name="DB_CONNECTION" value="pgsql" force="true"/>
         <env name="DB_URL" value="" force="true"/>
@@ -22,7 +24,7 @@
         <env name="MAIL_MAILER" value="array" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4" force="true"/>
-        <env name="CAMPUSSPACE_VERIFY_EMAIL" value="false" force="true"/>
+
         <env name="SUPABASE_REALTIME_ENABLED" value="false" force="true"/>
     </php>
 </phpunit>

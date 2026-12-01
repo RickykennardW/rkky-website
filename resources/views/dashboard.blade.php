@@ -9,19 +9,6 @@
         </h1>
         <p class="muted">Cari ruangan dan peralatan kampus untuk kegiatanmu.</p>
     </div>
-@if(!$user)
-    <div class="flex flex-wrap items-center gap-3">
-        <a class="button button-primary" href="{{ route('login') }}">
-            {{ config('campusspace.demo') ? 'Mulai demo' : 'Masuk' }}
-            <x-icon name="arrow-right" class="size-4" />
-        </a>
-        @unless(config('campusspace.demo'))
-            <a class="button button-ghost" href="{{ route('register') }}">
-                Daftar akun
-            </a>
-        @endunless
-    </div>
-@endif
 </section>
 @if($user)
     <section class="panel flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" aria-labelledby="quick-booking">
@@ -35,6 +22,17 @@
             </div>
         </div>
         <a class="button button-secondary self-start sm:self-auto" href="{{ route('bookings.create') }}">Ajukan Peminjaman <x-icon name="arrow-right" class="size-4" /></a>
+    </section>
+    <section class="panel grid gap-3 p-4" aria-labelledby="dashboard-active">
+        <h2 id="dashboard-active" class="section-title">Peminjaman aktif dan mendatang</h2>
+        @forelse($active as $booking)
+            <a href="{{ route('bookings.show', $booking) }}" class="button button-ghost justify-start">
+                {{ $booking->room?->name ?? 'Peminjaman peralatan' }} · {{ $booking->period_label }}
+            </a>
+        @empty
+            <p class="muted">Belum ada peminjaman disetujui dengan jadwal yang masih berjalan atau mendatang.</p>
+        @endforelse
+        <a href="{{ route('notifications.index') }}" class="text-accent">Lihat notifikasi peminjaman</a>
     </section>
     <section class="grid min-w-0 gap-3" aria-labelledby="dashboard-bookings">
         <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-5">

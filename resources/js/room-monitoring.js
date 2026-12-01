@@ -1,18 +1,17 @@
-import { createClient } from "@supabase/supabase-js";
+
 
 export function roomMonitoring() {
   return {
     snapshot: null,
     error: "",
-    realtimeStatus: "connecting",
+    realtimeStatus: "fallback",
     time: 0,
     anchor: 0,
     retryAt: 0,
     controller: null,
     refreshPending: false,
     destroyed: false,
-    supabase: null,
-    channel: null,
+
     tickTimer: null,
     refreshTimer: null,
     visibilityListener: null,
@@ -25,48 +24,20 @@ export function roomMonitoring() {
       document.addEventListener("visibilitychange", this.visibilityListener);
       this.tickTimer = setInterval(() => this.tick(), 1000);
       this.refreshTimer = setInterval(() => {
-        if (!document.hidden) this.refresh();
+        if (!document.hidden && this.realtimeStatus !== "connected") this.refresh();
       }, 45000);
-      this.subscribeToChanges();
+
       this.refresh();
     },
 
     destroy() {
       this.destroyed = true;
+
       clearInterval(this.tickTimer);
       clearInterval(this.refreshTimer);
       document.removeEventListener("visibilitychange", this.visibilityListener);
       this.controller?.abort();
-      if (this.channel && this.supabase) void this.supabase.removeChannel(this.channel);
-    },
 
-    subscribeToChanges() {
-      const { supabaseUrl, supabasePublishableKey } = this.$root.dataset;
-      if (!supabaseUrl || !supabasePublishableKey) {
-        this.realtimeStatus = "fallback";
-        return;
-      }
-
-      try {
-        if (new URL(supabaseUrl).protocol !== "https:") {
-          this.realtimeStatus = "configuration-error";
-          return;
-        }
-      } catch {
-        this.realtimeStatus = "configuration-error";
-        return;
-      }
-
-      this.supabase = createClient(supabaseUrl, supabasePublishableKey);
-      this.channel = this.supabase.channel("campusspace-room-monitoring")
-        .on("postgres_changes", {
-          event: "UPDATE",
-          schema: "public",
-          table: "campusspace_status_signal",
-        }, () => this.refresh())
-        .subscribe((status) => {
-          this.realtimeStatus = status === "SUBSCRIBED" ? "connected" : "fallback";
-        });
     },
 
     async refresh() {

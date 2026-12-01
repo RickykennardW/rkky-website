@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Booking extends Model
 {
+    use HttpReadModel;
+
     public const STATUSES = ['pending', 'approved', 'rejected', 'cancelled', 'completed'];
 
     public $incrementing = false;

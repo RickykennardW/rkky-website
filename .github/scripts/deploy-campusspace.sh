@@ -1,135 +1,83 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-
+umask 022
 revision="${1:-}"
 stage="${2:-}"
-mode="${3:-normal}"
+mode=normal
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$stage" =~ ^/tmp/campusspace-deploy\.[A-Za-z0-9]{8}$ ]]
-[[ "$mode" == normal || "$mode" == demo ]]
-[[ -d "$stage" && "$(realpath -- "$stage")" == "$stage" && -s "$stage/assets.tar.gz" ]]
-umask 022
-
-project="$HOME/htdocs/rkky.my.id"
+[[ "$(realpath -- "$stage")" == "$stage" && -s "$stage/assets.tar.gz" && "${3:-normal}" == normal ]]
+project=$(realpath -- "$HOME/htdocs/rkky.my.id")
+root="$HOME/campusspace-releases"
+current="$root/current"
+[[ -L "$current" && -r "$project/.env" && -d "$project/.git" ]]
+previous=$(realpath -e -- "$current")
+[[ "$previous" == "$project" || "$previous" == "$(realpath -- "$root")"/release.* ]]
 cd "$project"
-project=$(pwd -P)
-worktree="$stage/preflight"
-previous=''
-updated=false
-cleanup() {
-    local result=$?
-    if [[ -e "$worktree/.git" ]]; then
-        git -C "$project" worktree remove --force "$worktree" >/dev/null || true
+[[ "$(git symbolic-ref --short HEAD)" == main && -z "$(git ls-files -- .env)" ]]
+case "$(git remote get-url origin)" in
+    https://github.com/RickykennardW/rkky-website|https://github.com/RickykennardW/rkky-website.git|git@github.com:RickykennardW/rkky-website.git) ;;
+    *) exit 1 ;;
+esac
+exec 9>"$root/deploy.lock"
+flock -n 9
+# CloudPanel must route /public through current before the first automated switch.
+previous_sha=$(cat "$previous/storage/app/campusspace-release")
+[[ "$previous_sha" =~ ^[0-9a-f]{40}$ ]]
+previous_healthy() {
+    curl -fsS --max-time 15 https://rkky.my.id/health/campusspace |
+        php -r '$h=json_decode(stream_get_contents(STDIN),true); exit(($h["ready"]??false) && ($h["release"]??null)===$argv[1] ? 0 : 1);' "$previous_sha"
+}
+previous_healthy
+check_tip() {
+    GIT_TERMINAL_PROMPT=0 git -C "$project" fetch --no-tags origin refs/heads/main
+    [[ "$(git -C "$project" rev-parse FETCH_HEAD)" == "$revision" ]]
+}
+check_tip
+git merge-base --is-ancestor "$previous_sha" "$revision"
+release=$(mktemp -d "$root/release.XXXXXXXX")
+# Keep this directory traversable for the site PHP-FPM group and web server.
+chmod 755 "$release"
+switch_to() {
+    ln -s -- "$1" "$release/.switch"
+    mv -Tf -- "$release/.switch" "$current"
+}
+finish() {
+    result=$?
+    trap - EXIT
+    if ((result != 0)) && [[ "$(readlink -- "$current")" == "$release" ]]; then
+        switch_to "$previous"
+        previous_healthy || printf 'Rollback switched back; previous health needs operator review.\n' >&2
     fi
     rm -rf -- "$stage"
-    if (( result != 0 )); then
-        if [[ "$updated" == true ]]; then
-            printf 'Deployment failed after moving the live checkout from %s to %s. Inspect the failed step before retrying.\n' "$previous" "$revision" >&2
-        else
-            printf 'Deployment preflight failed before updating the live checkout.\n' >&2
-        fi
-    fi
+    exit "$result"
 }
-trap cleanup EXIT
-
-[[ "$(git rev-parse --show-toplevel)" == "$project" ]]
-[[ "$(git symbolic-ref --short HEAD)" == 'main' ]]
-origin=$(git remote get-url origin)
-case "${origin%.git}" in
-    https://github.com/RickykennardW/rkky-website|git@github.com:RickykennardW/rkky-website|ssh://git@github.com/RickykennardW/rkky-website) ;;
-    *) printf 'The deployment path is not the expected repository.\n' >&2; exit 1 ;;
-esac
-
-exec 9>"$(git rev-parse --git-path campusspace-deploy.lock)"
-flock -n 9 || { printf 'A CampusSpace deployment is already running.\n' >&2; exit 1; }
-[[ -r .env && -z "$(git ls-files -- .env)" ]] || {
-    printf 'Configure a readable, private .env on the server before deploying.\n' >&2
-    exit 1
-}
-[[ -z "$(git status --porcelain --untracked-files=no)" ]] || {
-    printf 'The server checkout has tracked local changes. Review them before deploying.\n' >&2
-    exit 1
-}
-php -r 'exit(PHP_VERSION_ID >= 80400 ? 0 : 1);' || {
-    printf 'The deployment account needs PHP 8.4 or later.\n' >&2
-    exit 1
-}
-if [[ "$mode" == normal ]] && ! php -r 'exit(extension_loaded("pdo_pgsql") ? 0 : 1);'; then
-    printf 'The deployment account needs PHP 8.4 or later with pdo_pgsql.\n' >&2
-    exit 1
-fi
-
-previous=$(git rev-parse HEAD)
-GIT_TERMINAL_PROMPT=0 git fetch --no-tags origin refs/heads/main
-[[ "$(git rev-parse FETCH_HEAD)" == "$revision" ]] || {
-    printf 'The validated commit is no longer the tip of main. Deploy the latest validated run.\n' >&2
-    exit 1
-}
-git merge-base --is-ancestor "$previous" "$revision"
-
-mkdir "$stage/build"
-tar --extract --gzip --file "$stage/assets.tar.gz" --directory "$stage/build" --no-same-owner --no-same-permissions
-[[ -s "$stage/build/manifest.json" && -d "$stage/build/assets" ]]
-if [[ -e public/storage || -L public/storage ]]; then
-    [[ -L public/storage && "$(realpath -m -- public/storage)" == "$project/storage/app/public" ]] || {
-        printf 'The existing public/storage entry must point to storage/app/public.\n' >&2
-        exit 1
-    }
-fi
-
-view_cache="$project/storage/framework/views"
-if [[ ! -d "$view_cache" || ! -w "$view_cache" || ! -x "$view_cache" || "$(realpath -e -- "$view_cache")" != "$view_cache" ]]; then
-    printf 'The site and deployment accounts need access to the physical storage/framework/views directory. Check its owner and permissions.\n' >&2
-    exit 1
-fi
-
-git worktree add --detach "$worktree" "$revision"
-ln -s -- "$project/.env" "$worktree/.env"
-ln -s -- "$stage/build" "$worktree/public/build"
-(
-    cd "$worktree"
-    composer_flags=(--no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress)
-    if [[ "$mode" == demo ]]; then
-        touch storage/app/campusspace-demo
-        composer_flags+=(--ignore-platform-req=ext-pdo_pgsql)
-    fi
-    composer install "${composer_flags[@]}"
-    php artisan campusspace:check-production --mode="$mode" --no-interaction
-    if [[ "$mode" == normal ]]; then
-        php artisan migrate --force --no-interaction
-    fi
-    php artisan campusspace:check-production --mode="$mode" --schema --no-interaction
-)
-
-git merge --ff-only --no-overwrite-ignore "$revision"
-updated=true
-mkdir -p vendor public/build/assets storage/app/public storage/framework/{cache/data,sessions} storage/logs bootstrap/cache
-cp -a -- "$worktree/vendor/." vendor/
-cp -a -- "$stage/build/assets/." public/build/assets/
-manifest=$(mktemp public/build/.manifest.XXXXXXXX)
-install -m 644 "$stage/build/manifest.json" "$manifest"
-mv -f -- "$manifest" public/build/manifest.json
-if [[ -f public/hot || -L public/hot ]]; then rm -f -- public/hot; fi
-
-if [[ "$mode" == demo ]]; then
-    touch storage/app/campusspace-demo
-else
-    rm -f -- storage/app/campusspace-demo
-fi
-# Cached providers from the previous checkout can prevent Artisan from booting.
-rm -f -- bootstrap/cache/config.php bootstrap/cache/services.php bootstrap/cache/packages.php \
-    bootstrap/cache/events.php bootstrap/cache/routes-v7.php
-if [[ ! -L public/storage ]]; then php artisan storage:link --no-interaction; fi
-# PHP-FPM compiles its own views. Blade can set an explicit mtime on an unchanged
-# compiled file, which a different Unix owner cannot do even with group write access.
-find "$view_cache" -maxdepth 1 -regextype posix-extended -type f -uid "$(id -u)" \
-    -regex '.*/[0-9a-f]{32}\.php' -delete
+trap finish EXIT
+# Deploy the reviewed object into a fresh directory. Keep the previous tree intact.
+git archive "$revision" | tar -x -C "$release"
+cd "$release"
+ln -s -- "$project/.env" .env
+mkdir -p public/build
+tar -xzf "$stage/assets.tar.gz" -C public/build --no-same-owner --no-same-permissions
+[[ -s public/build/manifest.json ]]
+for shared in storage/app/public storage/app/private storage/framework/sessions storage/framework/cache/data storage/logs; do
+    [[ -d "$project/$shared" && -w "$project/$shared" ]]
+    # Git archives can contain placeholder files; move only fresh release directories.
+    if [[ -e "$shared" ]]; then mv -- "$shared" "$stage/placeholder-${shared//\//-}"; fi
+    mkdir -p "$(dirname "$shared")"
+    ln -s -- "$project/$shared" "$shared"
+done
+ln -s -- "$project/storage/app/public" public/storage
+for path in storage/framework/views bootstrap/cache; do
+    mkdir -p "$path"
+    chgrp --reference="$project/$path" "$path"
+    chmod 2770 "$path"
+done
+composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress
 php artisan optimize --except=views --no-interaction
-php artisan campusspace:check-production --mode="$mode" --schema --no-interaction
-release=$(mktemp storage/app/.campusspace-release.XXXXXXXX)
-printf '%s\n' "$revision" > "$release"
-chmod 644 "$release"
-mv -f -- "$release" storage/app/campusspace-release
-
+php artisan campusspace:check-production --mode=normal --schema --no-interaction
+printf '%s\n' "$revision" > storage/app/campusspace-release
+check_tip
+switch_to "$release"
 verify_https() {
     local path="$1" destination="$2" status result
     if status=$(curl --silent --show-error --max-time 20 --retry 1 --retry-max-time 25 \

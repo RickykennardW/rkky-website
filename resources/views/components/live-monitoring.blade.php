@@ -1,15 +1,8 @@
 @php($admin = auth()->user()?->isAdmin())
 <section class="grid min-w-0 gap-4" x-data="roomMonitoring" data-url="{{ route('monitoring.snapshot') }}"
-         data-supabase-url="{{ config('campusspace.realtime.enabled') ? config('campusspace.realtime.url') : '' }}"
-         data-supabase-publishable-key="{{ config('campusspace.realtime.enabled') ? config('campusspace.realtime.publishable_key') : '' }}"
+         x-on:campus:signal.window="refresh()" x-on:campus:connection.window="realtimeStatus = $event.detail"
          aria-label="Status ruangan">
-    @if(config('campusspace.demo') && request()->routeIs('monitoring.index'))
-        <form method="post" action="{{ route('monitoring.sample') }}" class="justify-self-start">
-            @csrf
-            <button class="button button-secondary"><x-icon name="clock-3" class="size-4" /> Tampilkan contoh penggunaan</button>
-        </form>
-    @endif
-    <p class="muted" role="status" x-show="!snapshot || error" x-text="error || 'Memuat status ruanganâ€¦'"></p>
+    <p class="muted" role="status" x-show="!snapshot || error" x-text="error || 'Memuat status ruangan…'"></p>
     <p class="muted text-xs" role="status"
        x-text="realtimeStatus === 'connected' ? 'Terhubung ke pembaruan Supabase.' : (realtimeStatus === 'configuration-error' ? 'Konfigurasi Supabase Realtime tidak valid; status tetap diperbarui berkala.' : 'Pembaruan langsung tidak tersedia; status diperbarui secara berkala.')"></p>
     <template x-if="snapshot">
@@ -26,7 +19,7 @@
                 <template x-for="room in snapshot.rooms" :key="room.id">
                     <article class="panel grid content-start gap-3 p-4 sm:p-5">
                         <div class="flex flex-wrap items-start justify-between gap-2">
-                            <div><h3 class="font-semibold" x-text="room.name"></h3><p class="muted mt-1" x-text="room.location + ' Â· ' + room.capacity + ' orang'"></p></div>
+                            <div><h3 class="font-semibold" x-text="room.name"></h3><p class="muted mt-1" x-text="room.location + ' · ' + room.capacity + ' orang'"></p></div>
                             <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="badgeClass(room)" x-text="statusLabel(room)"></span>
                         </div>
                         @if($admin)
@@ -41,7 +34,7 @@
                                 </div>
                             </template>
                             <template x-if="room.next && room.status !== 'unavailable'">
-                                <p class="muted">Selanjutnya <a class="text-accent hover:underline" :href="room.next.url" x-text="room.next.title"></a> Â· <span x-text="windowLabel(room.next)"></span></p>
+                                <p class="muted">Selanjutnya <a class="text-accent hover:underline" :href="room.next.url" x-text="room.next.title"></a> · <span x-text="windowLabel(room.next)"></span></p>
                             </template>
                         @else
                             <p class="muted" x-show="room.status === 'in use' && !crossedBoundary(room)"

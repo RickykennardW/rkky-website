@@ -6,8 +6,8 @@
     "license": "proprietary",
     "require": {
         "php": "^8.4",
-        "ext-pdo_pgsql": "*",
-        "laravel/framework": "^13.42"
+        "laravel/framework": "^13.42",
+        "ext-curl": "*"
     },
     "require-dev": {
         "fakerphp/faker": "^1.24",
@@ -23,7 +23,11 @@
             "Database\\Seeders\\": "database/seeders/"
         }
     },
-    "autoload-dev": { "psr-4": { "Tests\\": "tests/" } },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
     "scripts": {
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
@@ -35,7 +39,9 @@
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true,
-        "platform": { "php": "8.4.0" }
+        "platform": {
+            "php": "8.4.0"
+        }
     },
     "minimum-stability": "stable",
     "prefer-stable": true

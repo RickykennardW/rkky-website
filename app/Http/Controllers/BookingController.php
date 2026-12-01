@@ -13,7 +13,8 @@ use App\Services\Inventory;
 use App\Services\Reservations;
 use App\Services\SmartRoomPlanner;
 use App\Services\SmartScheduling;
-use Illuminate\Database\Eloquent\Builder;
+use App\Services\Supabase\ReadQuery;
+use App\Services\Supabase\ReadQuery as Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -31,12 +32,12 @@ class BookingController extends Controller
 
     public function index(Request $request): View
     {
-        return $this->listing($request, Booking::query()->ownedBy($request->user()), false);
+        return $this->listing($request, (new ReadQuery(Booking::class))->ownedBy($request->user()), false);
     }
 
     public function adminIndex(Request $request): View
     {
-        return $this->listing($request, Booking::query(), true);
+        return $this->listing($request, (new ReadQuery(Booking::class)), true);
     }
 
     public function create(Request $request): View
@@ -52,13 +53,13 @@ class BookingController extends Controller
             ...SmartScheduling::inputRules(false),
         ]);
 
-        $rooms = Room::query()->where('active', true)->orderBy('name')->get(['id', 'name', 'capacity']);
+        $rooms = (new ReadQuery(Room::class))->where('active', true)->orderBy('name')->get(['id', 'name', 'capacity']);
         $selectedRoom = $rooms->firstWhere('id', $data['room'] ?? null);
         $plan = $selectedRoom && isset($data['plan']) ? $this->planner->decode($data['plan']) : null;
 
         return view('bookings.create', [
             'rooms' => $rooms,
-            'equipment' => Equipment::query()->orderBy('name')->get(),
+            'equipment' => (new ReadQuery(Equipment::class))->orderBy('name')->get(),
             'selectedRoom' => $selectedRoom,
             'selectedEquipment' => $data['equipment'] ?? null,
             'period' => array_replace(BookingPeriod::defaults(), array_intersect_key(array_filter($data), BookingPeriod::rules())),
@@ -75,7 +76,7 @@ class BookingController extends Controller
 
         if (! empty($data['planner'])) {
             $plan = $this->planner->decode($data['planner']);
-            $room = Room::query()->find($data['room_id'] ?? null);
+            $room = (new ReadQuery(Room::class))->find($data['room_id'] ?? null);
 
             if (! $room || $plan['participants'] !== (int) $data['participants'] || $plan['committee'] !== (int) $data['committee']) {
                 throw ValidationException::withMessages(['planner' => 'Update the room plan to match the booking’s attendance.']);
@@ -172,7 +173,7 @@ class BookingController extends Controller
     private function detail(Booking $booking, bool $admin): View
     {
         return view('bookings.show', [
-            'booking' => $booking->load(['room', 'profile', 'items.equipment', 'loans.equipment']),
+            'booking' => $booking,
             'admin' => $admin,
         ]);
     }

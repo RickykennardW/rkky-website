@@ -4,7 +4,7 @@
 @section('body')
 <main class="grid min-h-dvh lg:grid-cols-[1fr_0.9fr]">
     <div class="mx-auto flex w-full max-w-xl flex-col gap-9 px-5 py-7 sm:px-12 sm:py-10">
-        <div class="flex flex-wrap items-center justify-between gap-4"><x-brand /><a href="{{ route('dashboard') }}" class="flex items-center gap-2 text-sm text-muted hover:text-ink"><x-icon name="arrow-left" class="size-4" /> Beranda</a></div>
+        <div class="flex flex-wrap items-center justify-between gap-4"><x-brand /><a href="{{ route('home') }}" class="flex items-center gap-2 text-sm text-muted hover:text-ink"><x-icon name="arrow-left" class="size-4" /> Beranda</a></div>
         <section class="panel my-auto grid gap-5 p-5 sm:p-8">
             <div><h1 class="page-title">{{ $registering ? 'Daftar akun' : 'Masuk' }}</h1>
                 <p class="muted mt-2">{{ $registering ? 'Gunakan email kampus untuk meminjam ruangan dan peralatan.' : 'Masuk untuk mengakses peminjamanmu.' }}</p></div>
@@ -16,8 +16,6 @@
                 <label class="label">Kata sandi<input class="input" name="password" type="password" autocomplete="{{ $registering ? 'new-password' : 'current-password' }}" required @if($registering) minlength="8" maxlength="72" @endif></label>
                 @if($registering)
                     <label class="label">Ulangi kata sandi<input class="input" name="password_confirmation" type="password" autocomplete="new-password" required minlength="8" maxlength="72"></label>
-                @else
-                    <label class="flex items-center gap-2 text-sm text-muted"><input class="checkbox" type="checkbox" name="remember" value="1"> Ingat saya</label>
                 @endif
                 <button type="submit" class="button button-primary">{{ $registering ? 'Daftar' : 'Masuk' }} <x-icon name="arrow-right" class="size-4" /></button>
             </form>
