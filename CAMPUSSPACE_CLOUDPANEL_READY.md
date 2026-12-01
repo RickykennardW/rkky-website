@@ -35,6 +35,7 @@ Kedua path berada pada filesystem ext4 yang sama. rename pointer berlangsung dal
 - Diagnosis deployment berupa phase, source line dan exit status tanpa mencetak command/env. Artifact gagal hanya mengambil baris metadata [campusspace].
 - Root release berada di area site user; direktori release setgid/grup 2750. .env serta data disymlink ke baseline, compiled views/config cache milik release.
 - Aset hashed release sebelumnya disalin ke release baru sebelum aset baru diekstrak. Halaman yang sudah terbuka dapat meminta nama aset lama setelah cutover.
+- Permission log Laravel 0660 mendukung penulisan oleh SSH dan FPM pada grup aplikasi yang sama.
 - Readiness mendeteksi schema signal yang belum dikenal PostgREST. Tidak ada penghapusan gerbang session encryption, email, Realtime, aset, SSH host verification atau release SHA.
 - Simulasi POSIX menjalankan script deployment aktual dengan Git/Composer/PHP/HTTP doubles pada direktori sementara. CI menjalankannya sebelum tes Laravel.
 
@@ -149,6 +150,26 @@ Jika administrator melarang perubahan vhost/symlink, alternatif deployment langs
 - [Nginx core variables](https://nginx.org/en/docs/http/ngx_http_core_module.html#var_realpath_root) — resolved document root.
 - [PHP OPcache settings](https://www.php.net/manual/en/opcache.configuration.php) — validation dan path revalidation.
 
+## Hasil CI PR patch
+
+[PR #3](https://github.com/RickykennardW/rkky-website/pull/3) dibuat terpisah sebagai Draft. [Run 46555622845](https://github.com/RickykennardW/rkky-website/actions/runs/46555622845) lulus kedua job validasi pada commit 01812b3. Job deploy skipped. Hasilnya mencakup tiga simulasi POSIX yang sebelumnya tidak bisa berjalan lewat WSL lokal. Pemeriksaan dan dokumen lanjutan pada branch yang sama harus tetap lulus CI terakhir sebelum merge.
+
+## Shared permission � verifikasi dua identitas
+
+Audit sebelumnya mencatat storage/app/public dan private 0755 dengan owner rkkyweb:rkky. Itu writable untuk SSH tetapi belum writable bagi pool rkky. Operator harus memperbaikinya hanya setelah persetujuan, tanpa mengubah konten atau APP_KEY. SSH pemilik dapat menambahkan group-write/setgid pada direktori yang dimilikinya; direktori/file milik user lain membutuhkan site user atau administrator.
+
+    project=/home/rkky/htdocs/rkky.my.id
+    for part in storage/app/public storage/app/private storage/framework/sessions storage/framework/cache/data storage/logs; do
+      test -d "$project/$part" || exit 1
+      chmod g+ws "$project/$part"
+    done
+
+Perintah tersebut menambah akses grup aplikasi, tidak memakai recursive chmod dan tidak mengubah permission file privat di bawah app/private. Administrator mengecek existing cache/log files yang akan ditulis kedua akun dan menyesuaikan group rkky serta group-write hanya pada scope cache/log aplikasi, bukan semua data pengguna. Config logging patch menetapkan file log aplikasi 0660 agar kedua identitas grup dapat menulis log baru.
+
+Expected: tes berikut masing-masing exit 0 untuk setiap shared path sesudah perubahan yang disetujui. Akun deployment menjalankan test -w sendiri; administrator dapat menjalankan sudo -u rkky test -w <absolute-path> untuk pool. Tes file log existing juga harus berhasil sebagai kedua identitas. Rekam stat/getfacl semula secara privat sebelum mengubah permission. Rollback permission harus memakai metadata awal yang direkam, jangan menebak seluruh direktori perlu kembali 0755.
+
+Default ACL setgid pada direktori hanya membantu pemilikan grup. File cache lama yang sudah group-read-only tetap memerlukan koreksi terarah. Upload privat yang dimiliki FPM tidak perlu dijadikan readable oleh semua user. Runtime uji dua identitas ini belum dilakukan karena tidak ada izin perubahan server atau sudo.
+
 ## Handoff
 
-Tidak ada konfigurasi CloudPanel atau environment production yang diubah dalam pekerjaan ini. Main dan baseline tetap tersedia. CI serta URL PR patch akan dilaporkan setelah publish; persetujuan publish patch ini tidak mengizinkan merge/deploy. Kesiapan ini menyelesaikan source serta runbook Laravel/Actions/CloudPanel dan mempertahankan blocker eksternal secara eksplisit.
+Tidak ada konfigurasi CloudPanel atau environment production yang diubah dalam pekerjaan ini. Main dan baseline tetap tersedia. CI terbaru serta URL PR patch dilaporkan bersama handoff; persetujuan publish patch ini tidak mengizinkan merge/deploy. Kesiapan ini menyelesaikan source serta runbook Laravel/Actions/CloudPanel dan mempertahankan blocker eksternal secara eksplisit.
