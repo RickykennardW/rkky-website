@@ -14,13 +14,13 @@
 </x-heading>
 <div class="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]">
     <section class="panel overflow-hidden">
-        @if(in_array($room->photo, ['seminar', 'classroom', 'hall'], true))
-            <div class="relative aspect-[2.1] bg-raised"><img src="{{ asset('images/rooms/'.$room->photo.'.png') }}" alt="Foto ilustrasi {{ $room->name }}" class="absolute inset-0 size-full object-cover"></div>
+        @if($room->thumbnail())
+            <div class="relative aspect-[2.1] bg-raised"><img src="{{ asset('images/rooms/'.$room->thumbnail().'.svg') }}" alt="Foto ilustrasi {{ $room->name }}" class="absolute inset-0 size-full object-cover"></div>
         @endif
         <div class="grid gap-4 p-5">
             <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="section-title">Fasilitas ruangan</h2><x-status :status="$room->active ? 'check schedule' : 'unavailable'" /></div>
             <p class="muted">{{ $room->description }}</p>
-            <p class="muted">{{ $room->layout['type'] ?? 'Ruangan' }} · {{ !empty($room->layout['flexible']) ? 'Layout fleksibel' : 'Layout tetap' }}</p>
+            <p class="muted">{{ $room->layout['type'] ?? 'Ruangan' }}  |  {{ !empty($room->layout['flexible']) ? 'Layout fleksibel' : 'Layout tetap' }}</p>
             <div class="flex flex-wrap gap-2">
                 <span class="chip"><x-icon name="users" class="size-3.5" />{{ $room->capacity }} orang</span>
             </div>
@@ -28,11 +28,44 @@
             <details>
                 <summary class="w-fit py-1.5 text-sm text-accent">Lihat detail penataan</summary>
                 <p class="muted mt-2">{{ $room->chairs }} kursi Â· {{ $room->tables_count }} meja</p>
-                <p class="muted">{{ !empty($room->layout['chairs_movable']) ? 'Kursi dapat dipindah' : 'Kursi tetap' }} · {{ !empty($room->layout['tables_movable']) ? 'Meja dapat dipindah' : 'Meja tetap' }}</p>
-                @if($room->active)<a href="{{ route('planner.show', ['room' => $room->id, ...Arr::only($filter, ['participants', 'committee'])]) }}" class="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">Atur denah dan perlengkapan</a>@endif
+                <p class="muted">{{ !empty($room->layout['chairs_movable']) ? 'Kursi dapat dipindah' : 'Kursi tetap' }}  |  {{ !empty($room->layout['tables_movable']) ? 'Meja dapat dipindah' : 'Meja tetap' }}</p>
+
             </details>
         </div>
     </section>
+    @if(!empty($room->layout['flexible']))
+        <section class="panel grid gap-4 p-5 xl:col-span-2" aria-label="Smart Layout Assistant">
+            <div><h2 class="section-title">Smart Layout Assistant</h2><p class="muted">Saran denah berbasis template untuk ruangan fleksibel.</p></div>
+            <form method="get" action="{{ route('rooms.show', $room) }}" class="flex flex-wrap items-end gap-3">
+                <label class="label">Kategori
+                    <select class="input" name="layout"><option value="workshop" @selected(($filter['layout'] ?? 'workshop') === 'workshop')>Workshop</option><option value="seminar" @selected(($filter['layout'] ?? '') === 'seminar')>Seminar</option></select>
+                </label>
+                <button class="button button-secondary" type="submit">Lihat saran denah</button>
+            </form>
+            @php
+                $suggestions = ($filter['layout'] ?? 'workshop') === 'seminar'
+                    ? ['Center Speaker', 'Semi Circle', 'Front Seminar']
+                    : ['Cluster Group', 'Face-to-Face Rows', 'U-Shape Workshop'];
+            @endphp
+            <div class="grid gap-3 sm:grid-cols-3">
+                @foreach($suggestions as $index => $suggestion)
+                    <article class="rounded-lg border border-line bg-canvas p-4">
+                        <svg viewBox="0 0 180 100" class="mb-3 w-full rounded bg-raised" role="img" aria-label="Sketsa {{ $suggestion }}">
+                            <rect x="70" y="5" width="40" height="10" rx="3" fill="#69b9d7" />
+                            @foreach(range(0, 7) as $seat)
+                                @php
+                                    $x = $index === 0 ? 30 + ($seat % 4) * 40 : ($index === 1 ? 28 + ($seat % 4) * 40 : ($seat < 4 ? 30 : 140));
+                                    $y = $index === 0 ? 35 + intdiv($seat, 4) * 35 : ($index === 1 ? 40 + intdiv($seat, 4) * 30 : 25 + ($seat % 4) * 20);
+                                @endphp
+                                <rect x="{{ $x }}" y="{{ $y }}" width="13" height="13" rx="3" fill="#95a8c3" />
+                            @endforeach
+                        </svg>
+                        <h3 class="font-semibold">{{ $suggestion }}</h3>
+                    </article>
+                @endforeach
+            </div>
+        </section>
+    @endif
     <section class="panel grid content-start gap-4 p-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="section-title flex items-center gap-2"><x-icon name="calendar-days" class="text-accent" /> Kalender ruangan</h2>

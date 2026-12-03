@@ -11,7 +11,6 @@ use App\Models\Room;
 use App\Services\BookingPeriod;
 use App\Services\Inventory;
 use App\Services\Reservations;
-use App\Services\SmartRoomPlanner;
 use App\Services\SmartScheduling;
 use App\Services\Supabase\ReadQuery;
 use App\Services\Supabase\ReadQuery as Builder;
@@ -19,7 +18,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class BookingController extends Controller
@@ -27,7 +25,6 @@ class BookingController extends Controller
     public function __construct(
         private readonly Reservations $reservations,
         private readonly Inventory $inventory,
-        private readonly SmartRoomPlanner $planner,
     ) {}
 
     public function index(Request $request): View
@@ -48,22 +45,19 @@ class BookingController extends Controller
         $data = $request->validate([
             'room' => ['nullable', 'uuid'],
             'equipment' => ['nullable', 'uuid'],
-            'plan' => ['nullable', 'string', 'max:16000'],
             ...BookingPeriod::rules(false),
             ...SmartScheduling::inputRules(false),
         ]);
 
         $rooms = (new ReadQuery(Room::class))->where('active', true)->orderBy('name')->get(['id', 'name', 'capacity']);
         $selectedRoom = $rooms->firstWhere('id', $data['room'] ?? null);
-        $plan = $selectedRoom && isset($data['plan']) ? $this->planner->decode($data['plan']) : null;
-
         return view('bookings.create', [
             'rooms' => $rooms,
             'equipment' => (new ReadQuery(Equipment::class))->orderBy('name')->get(),
             'selectedRoom' => $selectedRoom,
             'selectedEquipment' => $data['equipment'] ?? null,
             'period' => array_replace(BookingPeriod::defaults(), array_intersect_key(array_filter($data), BookingPeriod::rules())),
-            'plan' => $plan,
+            'plan' => null,
             'requirements' => $data,
         ]);
     }
@@ -72,30 +66,12 @@ class BookingController extends Controller
     {
         $data = $request->validated();
         $period = BookingPeriod::from($data, future: true);
-        $plan = null;
-
-        if (! empty($data['planner'])) {
-            $plan = $this->planner->decode($data['planner']);
-            $room = (new ReadQuery(Room::class))->find($data['room_id'] ?? null);
-
-            if (! $room || $plan['participants'] !== (int) $data['participants'] || $plan['committee'] !== (int) $data['committee']) {
-                throw ValidationException::withMessages(['planner' => 'Update the room plan to match the booking’s attendance.']);
-            }
-
-            $result = $this->planner->generate($room, $plan);
-            if ($result['error']) {
-                throw ValidationException::withMessages(['planner' => $result['error']]);
-            }
-
-            $plan['roomLayout'] = $room->layout;
-        }
-
         $items = [];
         foreach ($data['quantities'] ?? [] as $id => $quantity) {
             $items[] = ['equipment_id' => $id, 'quantity' => (int) $quantity];
         }
 
-        $id = $this->reservations->reserve($request->user(), $data, $period, $items, $plan);
+        $id = $this->reservations->reserve($request->user(), $data, $period, $items, null);
 
         return redirect()->route('bookings.show', $id)->with('status', 'Pengajuan terkirim. Kamu dapat melacak statusnya di Peminjaman Saya.');
     }

@@ -115,6 +115,10 @@ file('supabase/review/202611260003_rollback.sql','rollback')
 assert before==scalar(fingerprint),'Rollback changed booking contents'
 print('rollback_booking_fingerprint PASS')
 file('tests/Sql/rollback_verify.sql','rollback_verification')
+file('supabase/review/202612040001_room_buffer.sql','room_buffer_install')
+file('tests/Sql/room_buffer.sql','room_buffer_behavior')
+file('supabase/review/202612040003_pending_room_conflict.sql','pending_room_guard_install')
+file('tests/Sql/pending_room_conflict.sql','pending_room_guard_behavior')
 
 report={'postgres':version,'database':DB,'assertions':(ROOT/'tests/Sql/behavior.sql').read_text().count('select test_support.'),'result':'PASS','checks':['preflight','migration','verification','behavior','repeat migration rejected','concurrent approvals serialized','rollback','function restoration','reactivation','reactivation guards','verification after reactivation','booking fingerprint unchanged']}
 (ROOT/'work/pg-isolated/results.json').write_text(json.dumps(report,indent=2))

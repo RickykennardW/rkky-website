@@ -58,7 +58,8 @@ class CatalogController extends Controller
     public function room(Request $request, Room $room): View
     {
         $filter = $request->validate([
-            'week' => ['nullable', 'date_format:Y-m-d'], ...BookingPeriod::rules(false), ...SmartScheduling::inputRules(false),
+            'week' => ['nullable', 'date_format:Y-m-d'], 'layout' => ['nullable', Rule::in(['workshop', 'seminar'])],
+            ...BookingPeriod::rules(false), ...SmartScheduling::inputRules(false),
         ]);
         $timezone = config('campusspace.timezone');
         $week = isset($filter['week'])

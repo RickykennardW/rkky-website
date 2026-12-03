@@ -95,7 +95,7 @@ final class Client
             throw new ServiceException(403, 'This operation is not permitted.');
         }
         $messages = [
-            'app_room_conflict' => 'Ruangan sudah digunakan pada jam tersebut.',
+            'app_room_conflict' => 'Jadwal ruangan bentrok. Sisakan minimal 30 menit sebelum atau sesudah booking yang disetujui.',
             'app_equipment_conflict' => 'Stok peralatan tidak mencukupi pada jadwal ini.',
             'app_facilities' => 'Fasilitas ruangan tidak sesuai kebutuhan.',
             'app_admin' => 'Administrator access is required.',

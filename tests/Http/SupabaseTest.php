@@ -87,6 +87,46 @@ class SupabaseTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), '/rest/v1/rooms') && $r->hasHeader('Authorization', 'Bearer user-token') && $r->hasHeader('apikey', 'sb_publishable_test'));
     }
 
+    public function test_room_illustrations_cover_distinct_room_types(): void
+    {
+        $names = ['Classroom A101' => 'classroom', 'Seminar Room B202' => 'seminar',
+            'Theater Room' => 'theater', 'Main Auditorium' => 'auditorium',
+            'Computer Lab C301' => 'computer-lab', 'Multimedia Lab C302' => 'multimedia-lab',
+            'Creative Studio' => 'studio', 'Multipurpose Hall' => 'hall'];
+        foreach ($names as $name => $image) {
+            $room = new Room;
+            $room->name = $name;
+            $this->assertSame($image, $room->thumbnail());
+            $this->assertFileExists(public_path('images/rooms/'.$image.'.svg'));
+        }
+    }
+
+    public function test_smart_layout_only_on_flexible_rooms_and_shows_three_category_options(): void
+    {
+        $this->fakeIdentity();
+        $state = (object) ['flexible' => true];
+        Http::fake([
+            '*/rest/v1/rooms*' => fn () => Http::response([[
+                'id' => self::ID, 'name' => 'Creative Studio', 'location' => 'Lantai 2',
+                'description' => 'Studio', 'capacity' => 20, 'chairs' => 20, 'tables_count' => 5,
+                'active' => true, 'photo' => 'seminar',
+                'layout' => ['type' => 'Studio', 'flexible' => $state->flexible], 'facilities' => [],
+            ]]),
+            '*/rest/v1/rpc/room_schedule' => Http::response([]),
+        ]);
+        $this->withSession($this->sessionTokens())->get('/rooms/'.self::ID.'?layout=seminar')
+            ->assertOk()->assertSee('Smart Layout Assistant')->assertSee('Center Speaker')
+            ->assertSee('Semi Circle')->assertSee('Front Seminar')->assertDontSee('Cluster Group');
+        $this->app['auth']->forgetGuards();
+        $this->withSession($this->sessionTokens())->get('/rooms/'.self::ID.'?layout=workshop')
+            ->assertOk()->assertSee('Cluster Group')->assertSee('Face-to-Face Rows')
+            ->assertSee('U-Shape Workshop')->assertDontSee('Center Speaker');
+        $state->flexible = false;
+        $this->app['auth']->forgetGuards();
+        $this->withSession($this->sessionTokens())->get('/rooms/'.self::ID)
+            ->assertOk()->assertDontSee('Smart Layout Assistant');
+    }
+
     public function test_refresh_rotates_both_tokens(): void
     {
         $this->fakeIdentity();
@@ -155,7 +195,10 @@ class SupabaseTest extends TestCase
             '*/rest/v1/bookings*' => Http::response([]),
         ]);
         foreach (['/dashboard', '/rooms', '/equipment', '/book', '/bookings', '/planner', '/smart-scheduling', '/monitoring', '/notifications', '/api/monitoring'] as $path) {
-            $this->withSession($this->sessionTokens())->get($path)->assertOk()->assertDontSee('data-session-url=', false);
+            $response = $this->withSession($this->sessionTokens())->get($path)->assertOk()->assertDontSee('data-session-url=', false);
+            if ($path === '/book') {
+                $response->assertDontSee('Fasilitas yang diperlukan')->assertDontSee('Bantu atur ruangan');
+            }
             $this->app['auth']->forgetGuards();
         }
         Http::assertNotSent(fn ($r) => str_contains($r->url(), 'campusspace_status_signal'));

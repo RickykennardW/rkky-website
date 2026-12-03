@@ -78,36 +78,6 @@
                 @error('quantities')<p class="mt-2 text-sm text-negative">{{ $message }}</p>@enderror
                 @error('quantities.*')<p class="mt-2 text-sm text-negative">{{ $message }}</p>@enderror
             </details>
-            <details class="p-4 sm:px-6" @if(old('required_facilities', $requirements['required_facilities'] ?? []) || $errors->has('required_facilities')) open @endif>
-                <summary class="min-h-8 py-1 font-medium">Fasilitas yang diperlukan <span class="ml-1 text-xs font-normal text-muted">Opsional</span></summary>
-                <div class="mt-3">
-                    <x-required-facilities :selected="$requirements['required_facilities'] ?? []" />
-                    @error('required_facilities')<p class="mt-2 text-sm text-negative">{{ $message }}</p>@enderror
-                </div>
-            </details>
-            <details class="p-4 sm:px-6" x-show="roomId" x-cloak>
-                <summary class="min-h-8 py-1 font-medium">Bantu atur ruangan <span class="ml-1 text-xs font-normal text-muted">Opsional</span></summary>
-                <div class="mt-3 grid gap-3">
-                    <div class="flex flex-wrap items-end gap-3">
-                        <label class="label grow">Susunan kursi
-                            <select class="input" x-ref="arrangement" x-on:change="clearPreview()">
-                                <option value="">Saran otomatis</option>
-                                @foreach(\App\Services\SmartRoomPlanner::ARRANGEMENTS as $layout)<option value="{{ $layout }}">{{ $layout }}</option>@endforeach
-                            </select>
-                        </label>
-                        <button type="button" x-on:click="previewPlan()" x-bind:disabled="planning" class="button button-secondary" x-text="planning ? 'Menyiapkan…' : 'Lihat denah'">Lihat denah</button>
-                    </div>
-                    <p role="alert" class="text-sm text-negative" x-show="planError" x-text="planError"></p>
-                    @error('planner')<p class="text-sm text-negative">{{ $message }}</p>@enderror
-                    <div x-show="planPreview?.layout" class="rounded-lg border border-line bg-canvas p-3">
-                        <svg x-ref="drawing" class="mx-auto h-60 max-w-full" role="img" aria-label="Denah susunan ruangan"></svg>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <button type="button" x-show="planPreview?.layout && !planError" x-on:click="attachPlan()" class="button button-secondary">Gunakan denah</button>
-                        <span x-show="hasPlan" class="text-sm text-positive">Denah terlampir. <button type="button" x-on:click="removePlan(); readSummary()" class="underline">Lepas denah</button></span>
-                    </div>
-                </div>
-            </details>
         </section>
     </div>
     <aside class="panel grid min-w-0 gap-4 p-4 sm:p-6 xl:sticky xl:top-6" aria-labelledby="booking-summary">

@@ -18,7 +18,7 @@ export function bookingForm() {
 
     init() {
       this.roomId = this.$root.elements.room_id.value;
-      this.hasPlan = Boolean(this.$refs.plan.value);
+      this.hasPlan = Boolean(this.$refs.plan?.value);
       this.readSummary();
       this.check();
     },
@@ -40,7 +40,7 @@ export function bookingForm() {
     },
 
     removePlan() {
-      this.$refs.plan.value = "";
+      if (this.$refs.plan) this.$refs.plan.value = "";
       this.hasPlan = false;
     },
 
@@ -115,7 +115,7 @@ export function bookingForm() {
         if (!this.roomId) return;
         this.roomUnavailable = this.availabilityError = !data.rooms?.[this.roomId];
         this.availabilityMessage = this.roomUnavailable
-          ? "Ruangan tidak tersedia pada jam tersebut."
+          ? "Jadwal bentrok. Sisakan minimal 30 menit sebelum atau sesudah booking yang disetujui."
           : "Ruangan tersedia pada jadwal yang dipilih.";
       } catch {
         if (version !== this.requestVersion) return;
