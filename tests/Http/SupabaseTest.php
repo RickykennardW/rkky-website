@@ -28,6 +28,7 @@ class SupabaseTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         config(['supabase.url' => 'https://testproject.supabase.co', 'supabase.publishable_key' => 'sb_publishable_test', 'supabase.secret_key' => 'NEVER_SEND_SECRET', 'app.key' => 'base64:'.base64_encode(str_repeat('x', 32)), 'session.driver' => 'array', 'cache.default' => 'array']);
+        config(['campusspace.realtime_enabled' => false]);
         Http::preventStrayRequests();
         DB::shouldReceive('connection')->never();
     }
@@ -37,10 +38,10 @@ class SupabaseTest extends TestCase
         return ['supabase' => ['access_token' => 'user-token', 'refresh_token' => 'refresh-token', 'expires_at' => time() + 3600]];
     }
 
-    private function fakeIdentity(string $role = 'student'): void
+    private function fakeIdentity(string $role = 'student', bool $verified = true): void
     {
         Http::fake([
-            '*/auth/v1/user' => Http::response(['id' => self::ID, 'email' => 'student@example.test', 'email_confirmed_at' => '2026-11-01T00:00:00Z', 'user_metadata' => ['role' => 'admin']]),
+            '*/auth/v1/user' => Http::response(['id' => self::ID, 'email' => 'student@example.test', 'email_confirmed_at' => $verified ? '2026-11-01T00:00:00Z' : null, 'user_metadata' => ['role' => 'admin']]),
             '*/rest/v1/profiles*' => Http::response([['id' => self::ID, 'full_name' => 'Campus User', 'email' => 'student@example.test', 'role' => $role]]),
         ]);
     }
@@ -153,9 +154,10 @@ class SupabaseTest extends TestCase
             '*/rest/v1/bookings*' => Http::response([]),
         ]);
         foreach (['/dashboard', '/rooms', '/equipment', '/book', '/bookings', '/planner', '/smart-scheduling', '/monitoring', '/notifications', '/api/monitoring'] as $path) {
-            $this->withSession($this->sessionTokens())->get($path)->assertOk();
+            $this->withSession($this->sessionTokens())->get($path)->assertOk()->assertDontSee('data-session-url=', false);
             $this->app['auth']->forgetGuards();
         }
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'campusspace_status_signal'));
     }
 
     public function test_admin_pages_and_empty_loans_render(): void
@@ -295,6 +297,22 @@ class SupabaseTest extends TestCase
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
     }
 
+    public function test_disabled_realtime_never_exposes_a_session_token(): void
+    {
+        $this->fakeIdentity();
+        $this->withSession($this->sessionTokens())->postJson('/realtime/session')->assertNotFound()
+            ->assertDontSee('user-token')->assertDontSee('refresh-token');
+    }
+
+    public function test_unverified_student_still_cannot_open_core_features_without_realtime(): void
+    {
+        $this->fakeIdentity(verified: false);
+        foreach (['/dashboard', '/rooms', '/bookings', '/notifications', '/admin'] as $path) {
+            $this->withSession($this->sessionTokens())->get($path)->assertRedirect('/email/verify');
+            $this->app['auth']->forgetGuards();
+        }
+    }
+
     public function test_invalid_email_has_safe_form_feedback(): void
     {
         Http::fake(['*/auth/v1/signup' => Http::response(['error_code' => 'email_address_invalid'], 400)]);
@@ -304,6 +322,7 @@ class SupabaseTest extends TestCase
     }
     public function test_readiness_rejects_missing_realtime_schema(): void
     {
+        config(['campusspace.realtime_enabled' => true]);
         Http::fake([
             '*/auth/v1/settings' => Http::response(['mailer_autoconfirm' => false, 'disable_signup' => false]),
             '*/rest/v1/campusspace_status_signal*' => Http::response(['code' => 'PGRST205'], 404),
@@ -314,6 +333,7 @@ class SupabaseTest extends TestCase
 
     public function test_readiness_accepts_anonymous_denial_on_existing_signal(): void
     {
+        config(['campusspace.realtime_enabled' => true]);
         Http::fake([
             '*/auth/v1/settings' => Http::response(['mailer_autoconfirm' => false, 'disable_signup' => false]),
             '*/rest/v1/campusspace_status_signal*' => Http::response(['code' => '42501'], 401),

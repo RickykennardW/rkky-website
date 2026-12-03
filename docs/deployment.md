@@ -1,36 +1,51 @@
-# Menjalankan CampusSpace di CloudPanel
+# Deployment CampusSpace — kebijakan Phase 2B
 
-## Audit Phase 1 — 4 Desember 2026
+Panduan aktif per 4 Desember 2026. Instruksi historis yang mewajibkan Realtime sebelum cutover digantikan oleh kebijakan ini. Jangan menjalankan ulang migration signal yang sudah di-rollback; objek audit tetap dipertahankan.
 
-Trigger otomatis sudah aktif: push `main` menjalankan job `validate` dan `sql`, lalu `deploy` hanya jika keduanya sukses. `workflow_dispatch` pada `main` menjalankan pemeriksaan yang sama. Tidak diperlukan push kosong atau penyalinan file manual ke checkout production.
+## Readiness gate
 
-Audit langsung menemukan production masih pada `de9bfe4ae7311ef4549b9c1bd560da7182a88d31` (mode demo), sedangkan main awal audit adalah `cf0dab86bee8926397b289aecb28f76e87043a48`. Readiness release yang sudah disiapkan gagal karena `SUPABASE_REALTIME_ENABLED=false`, Supabase Auth `mailer_autoconfirm=true`, dan endpoint schema `campusspace_status_signal` belum tersedia. Ini blocker cutover, bukan masalah trigger workflow atau cache browser. Jangan menonaktifkan gate, menjalankan migration otomatis, atau menyalin `.env` lokal untuk mengatasinya.
+`php artisan campusspace:check-production --schema` memisahkan hasil berikut:
 
-Root CloudPanel sudah memakai `/home/rkky/htdocs/.campusspace-releases/current/public`; checkout `/home/rkky/htdocs/rkky.my.id` menyimpan environment dan shared storage. SHA checkout tersebut boleh tetap lama: deployment memakai `git archive` dari SHA yang divalidasi ke direktori release terpisah. Sumber kebenaran commit aktif adalah `/health/campusspace` dan file `current/storage/app/campusspace-release`, bukan `git rev-parse HEAD` pada checkout shared.
+| Gate | Syarat deployment |
+| --- | --- |
+| Core | Environment production, debug mati, URL HTTPS production, APP_KEY valid, file session/cache, queue sync, storage writable, aset Vite tersedia, Supabase HTTPS terjangkau. |
+| Authentication | Guard Supabase, verifikasi email wajib, session terenkripsi, cookie Secure/HttpOnly, `mailer_autoconfirm=false` dan `disable_signup=false`. Respons settings tidak lengkap tetap ditolak. |
+| Optional Realtime | `SUPABASE_REALTIME_ENABLED=false`: SKIP tanpa request ke tabel signal. Schema signal, trigger, publication dan WebSocket tidak memblokir aplikasi inti. |
 
-Setiap kegagalan readiness kini masuk ke artifact `deployment-diagnostics-*` dan Actions job summary sebagai metadata aman. Sukses hanya dicatat sebagai `DEPLOYED release=<SHA>` setelah health, homepage, referensi entry Vite, serta checksum CSS/JS melalui HTTPS cocok dengan artifact CI. Kegagalan sesudah cutover memicu rollback pointer; gate, `.env`, dan data tetap dipertahankan.
+Jika flag Realtime diaktifkan, gate **selalu menolak aktivasi pada versi ini** sampai verifier keamanan lengkap direview dan diterapkan. Probe schema 200/401/403 saja tidak membuktikan integritas publication/trigger, delivery JWT atau isolasi pengguna. Ini mempertahankan penghentian aktivasi setelah hasil tes anonim Phase 2 yang belum terselesaikan. Tidak ada flag bypass atau sertifikasi keamanan Realtime otomatis pada versi ini.
 
-### Pemeriksaan operator dan retry
+RLS, otorisasi RPC, middleware email verification, role Student/Admin, dan seluruh job CI tetap berlaku ketika Realtime nonaktif. SQL tests menjalankan migration hanya dalam database terisolasi, bukan production.
 
-1. Di Actions → **Deploy CampusSpace**, pilih run untuk SHA terbaru `main`. Bedakan hasil `validate`, `sql`, dan `deploy`; CI sukses tidak berarti production sudah berganti.
-2. Jika gagal di `production-readiness`, baca alasan pada summary/artifact. Untuk temuan audit ini, pemilik Supabase perlu memeriksa pengaturan Auth email confirmation serta keberadaan/publikasi signal yang sudah direview. Perubahan Auth/schema memerlukan pekerjaan tersendiri di luar Phase 1; jangan menjalankan seluruh folder SQL. Setelah prasyarat tersebut diselesaikan dan diuji, operator memperbarui flag Realtime production secara terarah sambil mempertahankan APP_KEY dan semua environment lain.
-3. Tidak perlu mengganti GitHub Secrets atau document root untuk blocker ini. SSH terverifikasi sudah berfungsi. Nama secrets yang dipakai: `SSH_HOST`, `SSH_USERNAME` (`rkkyweb`), `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, serta `SSH_PORT` opsional (default 22). Jangan menempelkan nilainya ke issue, chat, atau log.
-4. Setelah prasyarat selesai, Actions → **Deploy CampusSpace** → **Run workflow** → branch **main**. Ini membangun dan menguji ulang tip main. Hindari rerun commit lama karena pemeriksaan tip main akan menolaknya.
-5. Cocokkan SHA lengkap pada run, `origin/main`, dan `https://rkky.my.id/health/campusspace`. Hasil yang diterima: HTTP 200, `ready=true`, `mode=normal`, `release=<SHA target>`, job deploy sukses dan record `DEPLOYED`. Push berikutnya ke `main` mengikuti jalur yang sama otomatis.
+## Alur otomatis
 
-Instruksi di bawah memuat prosedur historis. Persiapan root/symlink yang sudah selesai tidak perlu diulang; gunakan current release sebelumnya yang sehat untuk rollback, bukan checkout dengan ownership berbeda.
+Push ke `main` menjalankan `validate` dan `sql`, kemudian `deploy` hanya setelah keduanya berhasil. `workflow_dispatch` pada `main` memakai pemeriksaan yang sama. Workflow memverifikasi tip main dan memakai kode serta artifact dari SHA yang sama.
 
-Laravel memerlukan PHP 8.4, cURL/OpenSSL, file sessions dan file cache. Pasang Composer pada host, build Vite di CI. Simpan APP_KEY production yang sudah ada. Gunakan APP_ENV=production, APP_DEBUG=false, APP_URL=https://rkky.my.id, SESSION_DRIVER=file, SESSION_ENCRYPT=true, SESSION_SECURE_COOKIE=true, CACHE_STORE=file dan QUEUE_CONNECTION=sync. Isi SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, lalu aktifkan SUPABASE_REALTIME_ENABLED setelah migrasi sinyal dan pengujian subscription. Jangan memasang service_role pada frontend. Gunakan nama cookie khusus aplikasi. Hanya access token berumur pendek yang dikirim ke SDK Realtime melalui POST same-origin, CSRF dan no-store.
+Deployment mengirim artifact melalui SSH dengan known_hosts terverifikasi, memasang dependency di direktori release baru, serta menautkan `.env` dan storage production yang sudah ada. `.env` lokal tidak disalin. Tidak ada migration database otomatis. Gate dijalankan sebelum pergantian symlink `current` secara atomik.
 
-## Prasyarat cutover, sesudah persetujuan
+Sesudah cutover, script memeriksa HTTP health, SHA release, mode normal, homepage, referensi Vite dan checksum aset melalui HTTPS. Kegagalan sesudah switch mengembalikan pointer ke release sebelumnya. Database tidak di-restore oleh rollback aplikasi. Summary dan artifact `deployment-diagnostics-*` berisi alasan gate yang aman, tanpa environment values.
 
-1. Cadangkan konfigurasi vhost dan pastikan release lama masih sehat. Buat direktori rilis persisten di luar public, yaitu /home/rkky/htdocs/.campusspace-releases, serta symlink current yang menunjuk checkout lama $HOME/htdocs/rkky.my.id. Sediakan izin traverse untuk Nginx/PHP-FPM dan grup aplikasi. Akun deployment perlu menulis direktori rilis. Jangan memindahkan data lama.
-2. Minta operator CloudPanel memakai root /home/rkky/htdocs/.campusspace-releases/current/public (gunakan path absolut di Nginx) dan SCRIPT_FILENAME berdasarkan realpath agar FPM melihat release yang dipilih. Verifikasi konfigurasi dan health SHA lama lewat domain sebelum cutover. Periksa pembatasan open_basedir dan OPcache. Validasi permission shared storage/app/public, storage/app/private, framework/sessions, framework/cache/data, logs, serta group storage/framework/views dan bootstrap/cache di checkout lama.
-3. Konfigurasi Supabase email confirmation + SMTP, Site URL dan allowlist redirect. Template email menggunakan tautan HTTPS ke /auth/confirm dengan token_hash dan type=signup. Mask query string path ini pada semua access log, proxy, analytics dan APM. Uji pengiriman ke alamat yang diotorisasi. Login, logout, refresh dan dashboard harus diuji lagi dengan Student serta Admin.
-4. Database: gunakan preflight 202612010000 lalu 202612010001 di supabase/review hanya setelah review, backup terbaru dan persetujuan. Transition HTTPS lama sudah applied. Sinyal hanya memuat timestamp, SELECT authenticated; event UPDATE meminta client memuat data kembali melalui otorisasi aplikasi. Test backend dan izin publikasi secara terpisah dari koneksi WebSocket. Admin ditetapkan oleh DBA melalui UUID akun terkonfirmasi yang disetujui, dalam transaksi yang memverifikasi satu profil Student serta satu baris berubah. Catat tindakan dan uji penolakan Admin untuk Student biasa.
-5. Workflow memvalidasi commit, mengunduh aset dengan SHA sama, mengirim ke host SSH terverifikasi dan memeriksa tip main. Script membangun direktori rilis baru memakai kode dan dependency terpisah, symlink .env dan storage persisten. Hanya setelah readiness berhasil, symlink current diganti secara atomik. SHA, mode dan HTML diperiksa melalui HTTPS. Kegagalan health setelah switch mengembalikan pointer sebelumnya. Diperlukan latihan rollback pada staging dengan konfigurasi FPM yang sama sebelum release pertama.
-6. Pemulihan manual: pilih target current sebelumnya yang diketahui kompatibel dan sehat. Dalam lock deployment, ganti current melalui rename symlink sementara pada filesystem yang sama, lalu verifikasi health, aset dan data yang terlihat. Pertahankan direktori release sebelumnya sampai verifikasi selesai. Jangan rollback database sebagai bagian dari rollback aplikasi. SQL 202612010002 khusus menghentikan sinyal/trigger baru dan menjaga data yang ada. Singleton yang dipensiunkan membutuhkan review sebelum aktivasi ulang.
+Health adalah pemeriksaan aset dan reachability Auth; HTTP 200 sendiri tidak membuktikan SMTP, otorisasi dengan JWT production, atau Realtime berhasil.
 
-Health memeriksa manifest, aset dan reachability Auth. CI lokal dan health tidak menguji delivery SMTP, subscription dua akun atau transaksi dengan JWT production. Lihat CAMPUSSPACE_FINALIZATION_REPORT.md.
+## Konfigurasi host yang sudah tersedia
 
-Panduan host aktual dan checklist operator tersedia di [CAMPUSSPACE_CLOUDPANEL_READY.md](../CAMPUSSPACE_CLOUDPANEL_READY.md).
+- Checkout/shared environment: `/home/rkky/htdocs/rkky.my.id`.
+- Release root: `/home/rkky/htdocs/.campusspace-releases`.
+- Document root CloudPanel: `/home/rkky/htdocs/.campusspace-releases/current/public`.
+- PHP 8.4, cURL/OpenSSL, Composer; build Vite dilakukan di CI. Runtime database memakai HTTPS REST/RPC, tanpa kebutuhan `pdo_pgsql`.
+- Pertahankan APP_KEY dan kredensial production. Gunakan `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://rkky.my.id`, `SESSION_DRIVER=file`, `SESSION_ENCRYPT=true`, `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true`, `CACHE_STORE=file`, `QUEUE_CONNECTION=sync`, dan `SUPABASE_REALTIME_ENABLED=false`.
+- `SUPABASE_URL` dan publishable key dipakai bersama JWT pengguna. Service role bukan pengganti otorisasi. Jangan memasukkan backup, dump, token atau `.env` ke Git.
+- Secrets workflow yang sudah bekerja: `SSH_HOST`, `SSH_USERNAME`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`; `SSH_PORT` opsional. Tidak perlu mengganti secrets/root/symlink untuk blocker Auth saat ini.
+
+SHA checkout shared boleh berbeda dari release aktif. Periksa `/health/campusspace` dan `current/storage/app/campusspace-release`, bukan hanya `git rev-parse HEAD` di checkout shared.
+
+## Hasil audit dan langkah berikutnya
+
+Evaluasi read-only class gate Phase 2B pada candidate release CloudPanel: **core PASS**, **Realtime SKIP**, **authentication BLOCKED** karena `mailer_autoconfirm=true`. Environment dan file aplikasi host tidak diubah. REST/RPC menolak request anonim sesuai otorisasi; signed JWT Student/Admin belum tersedia untuk tes end-to-end production.
+
+Validasi lokal Phase 2B: PHPUnit tanpa `pdo_pgsql` **47 tests / 199 assertions**; JavaScript **2 tests**; PostgreSQL terisolasi **53 assertions**, termasuk RLS/RPC, concurrency, signal dan rollback/reactivation; build Vite, `composer validate --strict`, dan lint workflow lulus. Regression mencakup Realtime false tanpa probe signal, Auth/email verification tetap wajib, Realtime true tetap ditolak, serta polling tanpa WebSocket. Hasil lokal ini bukan status run GitHub Actions untuk commit baru atau bukti delivery SMTP production.
+
+Release aktif saat audit tetap `de9bfe4ae7311ef4549b9c1bd560da7182a88d31`, mode demo, HTTP 200. Kode baru belum aktif. Ikuti [konfigurasi Authentication/SMTP](authentication-smtp.md) terlebih dahulu; setelah itu push commit terverifikasi ke `main`, atau jalankan **Actions → Deploy CampusSpace → Run workflow → main** jika commit tersebut sudah ada di remote. Jangan rerun SHA lama.
+
+Terima deployment hanya setelah job deploy sukses, record `DEPLOYED release=<SHA>`, health `ready=true`, `mode=normal`, dan `release` sama dengan SHA main target. Push berikutnya memakai alur yang sama otomatis. Uji login dan data nyata setelah cutover; tabel katalog yang kosong bukan alasan mengaktifkan data simulasi.
+
+Catatan backup, migration yang disetujui, dan rollback Phase 2 tersedia dalam [laporan historis database](supabase-production-readiness.md). Investigasi WebSocket ditunda; tidak diperlukan untuk deployment inti.
