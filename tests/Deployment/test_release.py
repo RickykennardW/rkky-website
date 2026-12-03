@@ -1,5 +1,6 @@
 """POSIX simulation of the real deployment shell using private filesystem and command doubles."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -38,7 +39,11 @@ class ReleaseTests(unittest.TestCase):
                 (source / name).mkdir(parents=True, exist_ok=True)
             assets = fixture / 'assets'
             (assets / 'assets').mkdir(parents=True)
-            (assets / 'manifest.json').write_text('{}')
+            (assets / 'manifest.json').write_text(json.dumps({
+                'resources/css/app.css': {'file': 'assets/new.css'},
+                'resources/js/app.js': {'file': 'assets/new.js'},
+            }))
+            (assets / 'assets/new.css').write_text('new styles')
             (assets / 'assets/new.js').write_text('new assets')
             stage = Path(subprocess.check_output(
                 ['mktemp', '-d', '/tmp/campusspace-deploy.XXXXXXXX'], text=True).strip())
@@ -70,6 +75,10 @@ mkdir vendor
 import json,os,sys,pathlib
 a=sys.argv[1:]
 if a[0]=='-r':
+ if 'public/build/manifest.json' in a[1]:
+  manifest=json.loads(pathlib.Path('public/build/manifest.json').read_text())
+  for entry in ['resources/css/app.css','resources/js/app.js']:print(manifest[entry]['file'])
+  sys.exit(0)
  d=json.load(sys.stdin)
  ok=d.get('ready') and d.get('release')==a[2]
  if len(a)>3:ok=ok and d.get('mode')==a[3] and d.get('app')=='CampusSpace'
@@ -77,6 +86,7 @@ if a[0]=='-r':
 p=pathlib.Path(os.environ['FIXTURE'])
 with (p/'events').open('a') as f:f.write(' '.join(a)+'\n')
 if any('check-production' in x for x in a) and os.environ['SCENARIO']=='readiness-failure':
+ print('[campusspace] BLOCKED phase=production-readiness reason=Realtime prerequisite missing.')
  sys.exit(1)
 """,
                 'curl': """#!/usr/bin/env python3
@@ -86,7 +96,16 @@ current=(f/'htdocs/.campusspace-releases/current').resolve()
 release=(current/'storage/app/campusspace-release').read_text().strip()
 old=current.name=='baseline'
 status='503' if not old and os.environ['SCENARIO']=='health-failure' else '200'
-body=json.dumps({'app':'CampusSpace','mode':'demo' if old else 'normal','ready':True,'release':release}) if a[-1].endswith('/health/campusspace') else '<html data-app="campusspace"></html>'
+scenario=os.environ['SCENARIO']
+if not old and scenario=='wrong-release':release='c'*40
+if a[-1].endswith('/health/campusspace'):
+ body=json.dumps({'app':'CampusSpace','mode':'demo' if old else 'normal','ready':True,'release':release})
+elif '/build/' in a[-1]:
+ status='404' if scenario=='missing-asset' else '200'
+ body='old content' if scenario=='stale-asset' else (current/'public/build'/a[-1].split('/build/')[1]).read_text()
+else:
+ body='<html data-app="campusspace"><link href="/build/assets/new.css"><script src="/build/assets/new.js"></script></html>'
+ if scenario=='stale-homepage':body=body.replace('new.', 'old.')
 if '--output' in a:
  pathlib.Path(a[a.index('--output')+1]).write_text(body)
  print(status,end='')
@@ -112,6 +131,8 @@ else:print(body)
                 self.assertEqual((selected / 'storage/app/campusspace-release').read_text().strip(), NEW)
                 self.assertEqual((selected / 'public/build/assets/old.js').read_text(), 'old assets')
                 self.assertEqual((selected / 'public/build/assets/new.js').read_text(), 'new assets')
+                self.assertIn('DEPLOYED release='+NEW, result.stderr)
+                self.assertIn('PASS phase=verify-assets', result.stderr)
                 self.assertEqual((selected / '.env').resolve(), project / '.env')
                 self.assertEqual((selected / 'storage/framework/sessions').resolve(),
                                  project / 'storage/framework/sessions')
@@ -119,6 +140,11 @@ else:print(body)
                 self.assertEqual(selected, project)
                 self.assertIn('production-readiness' if scenario == 'readiness-failure' else 'ROLLBACK',
                               result.stderr)
+                self.assertNotIn('DEPLOYED release=', result.stderr)
+                if scenario == 'readiness-failure':
+                    self.assertIn('[campusspace] BLOCKED phase=production-readiness', result.stdout)
+                if scenario in ('missing-asset', 'stale-asset', 'stale-homepage'):
+                    self.assertIn('FAIL phase=verify-assets', result.stderr)
             self.assertEqual(hashlib.sha256((project / '.env').read_bytes()).digest(), before)
             self.assertEqual((project / 'storage/app/public/user.txt').read_text(), 'user upload')
             self.assertEqual((project / 'storage/framework/sessions/old-session').read_text(), 'baseline session')
@@ -132,6 +158,18 @@ else:print(body)
 
     def test_post_cutover_health_failure_restores_baseline(self):
         self.simulate('health-failure')
+
+    def test_wrong_production_sha_restores_baseline(self):
+        self.simulate('wrong-release')
+
+    def test_missing_https_asset_restores_baseline(self):
+        self.simulate('missing-asset')
+
+    def test_stale_https_asset_restores_baseline(self):
+        self.simulate('stale-asset')
+
+    def test_stale_homepage_restores_baseline(self):
+        self.simulate('stale-homepage')
 
 
 if __name__ == '__main__':

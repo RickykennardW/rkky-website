@@ -6,7 +6,8 @@ use Illuminate\Support\Facades\Artisan;
 Artisan::command('campusspace:check-production {--schema : Check built assets} {--mode=normal}', function (ProductionReadiness $readiness): int {
     $issues = $readiness->issues((bool) $this->option('schema'));
     foreach ($issues as $issue) {
-        $this->error($issue);
+        // These fixed readiness messages are safe to retain in deployment diagnostics.
+        $this->error('[campusspace] BLOCKED phase=production-readiness reason='.$issue);
     }
     if ($issues) {
         return 1;

@@ -34,7 +34,9 @@ jobs:
           php artisan key:generate --no-interaction
           npm ci
       - name: Simulate release switch and rollback without production access
-        run: python3 tests/Deployment/test_release.py
+        run: |
+          bash -n .github/scripts/deploy-campusspace.sh
+          python3 tests/Deployment/test_release.py
       - name: Validate routes, views, and booking workflows
         run: |
           php artisan config:cache
@@ -101,6 +103,7 @@ jobs:
           name: campusspace-vite-${{ github.sha }}
           path: public/build
       - name: Deploy the validated commit over verified SSH
+        id: release
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
@@ -153,7 +156,7 @@ jobs:
           [[ "$DEPLOY_MODE" == normal ]]
           deploy_phase=remote-release-script
           ssh "${ssh_options[@]}" "$target" bash "$stage/deploy-campusspace.sh" "$GITHUB_SHA" "$stage" "$DEPLOY_MODE" \
-            2>&1 | tee >(awk '/^\[campusspace\]/ {print; fflush()}' > "$RUNNER_TEMP/campusspace-deploy-diagnostics.log")
+            2>&1 | awk '/^\[campusspace\]/ {print; fflush()}' | tee "$RUNNER_TEMP/campusspace-deploy-diagnostics.log"
       - name: Preserve safe deployment failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
@@ -162,3 +165,20 @@ jobs:
           path: ${{ runner.temp }}/campusspace-deploy-diagnostics.log
           if-no-files-found: warn
           retention-days: 7
+      - name: Summarize deployment and retained security gates
+        if: always()
+        env:
+          RELEASE_OUTCOME: ${{ steps.release.outcome }}
+        run: |
+          {
+            printf '## CampusSpace production deployment\n\n'
+            printf 'Target commit: `%s`\n\n' "$GITHUB_SHA"
+            printf 'Deployment step: **%s**\n\n' "$RELEASE_OUTCOME"
+            printf 'Only a `DEPLOYED` record confirms the target SHA, homepage and matching HTTPS CSS/JS.\n\n'
+            if [[ -f "$RUNNER_TEMP/campusspace-deploy-diagnostics.log" ]]; then
+              printf '```text\n'
+              cat "$RUNNER_TEMP/campusspace-deploy-diagnostics.log"
+              printf '\n```\n\n'
+            fi
+            printf 'A production-readiness failure blocks cutover. Resolve the reported prerequisites; do not disable the gate or copy a local .env. See docs/deployment.md.\n'
+          } >> "$GITHUB_STEP_SUMMARY"

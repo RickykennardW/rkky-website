@@ -100,11 +100,13 @@ for path in storage/framework/views bootstrap/cache; do
     chmod 2770 "$path"
 done
 phase=install-dependencies
+diagnostic "START phase=$phase"
 composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress
 phase=cache-release
+diagnostic "START phase=$phase"
 php artisan optimize --except=views --no-interaction
 phase=production-readiness
-php artisan campusspace:check-production --mode=normal --schema --no-interaction
+php artisan campusspace:check-production --mode=normal --schema --no-interaction --no-ansi
 printf '%s\n' "$revision" > storage/app/campusspace-release
 phase=revalidate-revision
 check_tip
@@ -149,4 +151,26 @@ grep -Fq 'data-app="campusspace"' "$stage/home.html" || {
     exit 1
 }
 
+phase=verify-assets
+# A healthy PHP release does not prove that Nginx serves the matching Vite build.
+# Check the rendered entry URLs and compare their HTTPS bytes with the CI artifact.
+php -r '
+$manifest = json_decode(file_get_contents("public/build/manifest.json"), true);
+foreach (["resources/css/app.css", "resources/js/app.js"] as $entry) {
+    $file = $manifest[$entry]["file"] ?? "";
+    if (! preg_match("~^assets/[A-Za-z0-9_-]+\\.(css|js)$~D", $file) || ! is_file("public/build/".$file)) {
+        exit(1);
+    }
+    echo $file, PHP_EOL;
+}
+' > "$stage/asset-paths" || fail "CI asset manifest has invalid or missing entry files"
+while IFS= read -r asset; do
+    grep -Fq "/build/$asset" "$stage/home.html" || fail "homepage does not reference the validated Vite entry"
+    verify_https "/build/$asset" "$stage/asset-response" || fail "Vite entry is unavailable over HTTPS"
+    expected=$(sha256sum "public/build/$asset")
+    actual=$(sha256sum "$stage/asset-response")
+    [[ "${expected%% *}" == "${actual%% *}" ]] || fail "HTTPS Vite entry differs from the validated CI artifact"
+done < "$stage/asset-paths"
+diagnostic "PASS phase=$phase CSS and JavaScript match the validated CI artifact"
+diagnostic "DEPLOYED release=$revision mode=$mode"
 printf 'CampusSpace %s is serving verified HTTPS content at rkky.my.id.\n' "$revision"

@@ -1,5 +1,25 @@
 # Menjalankan CampusSpace di CloudPanel
 
+## Audit Phase 1 — 4 Desember 2026
+
+Trigger otomatis sudah aktif: push `main` menjalankan job `validate` dan `sql`, lalu `deploy` hanya jika keduanya sukses. `workflow_dispatch` pada `main` menjalankan pemeriksaan yang sama. Tidak diperlukan push kosong atau penyalinan file manual ke checkout production.
+
+Audit langsung menemukan production masih pada `de9bfe4ae7311ef4549b9c1bd560da7182a88d31` (mode demo), sedangkan main awal audit adalah `cf0dab86bee8926397b289aecb28f76e87043a48`. Readiness release yang sudah disiapkan gagal karena `SUPABASE_REALTIME_ENABLED=false`, Supabase Auth `mailer_autoconfirm=true`, dan endpoint schema `campusspace_status_signal` belum tersedia. Ini blocker cutover, bukan masalah trigger workflow atau cache browser. Jangan menonaktifkan gate, menjalankan migration otomatis, atau menyalin `.env` lokal untuk mengatasinya.
+
+Root CloudPanel sudah memakai `/home/rkky/htdocs/.campusspace-releases/current/public`; checkout `/home/rkky/htdocs/rkky.my.id` menyimpan environment dan shared storage. SHA checkout tersebut boleh tetap lama: deployment memakai `git archive` dari SHA yang divalidasi ke direktori release terpisah. Sumber kebenaran commit aktif adalah `/health/campusspace` dan file `current/storage/app/campusspace-release`, bukan `git rev-parse HEAD` pada checkout shared.
+
+Setiap kegagalan readiness kini masuk ke artifact `deployment-diagnostics-*` dan Actions job summary sebagai metadata aman. Sukses hanya dicatat sebagai `DEPLOYED release=<SHA>` setelah health, homepage, referensi entry Vite, serta checksum CSS/JS melalui HTTPS cocok dengan artifact CI. Kegagalan sesudah cutover memicu rollback pointer; gate, `.env`, dan data tetap dipertahankan.
+
+### Pemeriksaan operator dan retry
+
+1. Di Actions → **Deploy CampusSpace**, pilih run untuk SHA terbaru `main`. Bedakan hasil `validate`, `sql`, dan `deploy`; CI sukses tidak berarti production sudah berganti.
+2. Jika gagal di `production-readiness`, baca alasan pada summary/artifact. Untuk temuan audit ini, pemilik Supabase perlu memeriksa pengaturan Auth email confirmation serta keberadaan/publikasi signal yang sudah direview. Perubahan Auth/schema memerlukan pekerjaan tersendiri di luar Phase 1; jangan menjalankan seluruh folder SQL. Setelah prasyarat tersebut diselesaikan dan diuji, operator memperbarui flag Realtime production secara terarah sambil mempertahankan APP_KEY dan semua environment lain.
+3. Tidak perlu mengganti GitHub Secrets atau document root untuk blocker ini. SSH terverifikasi sudah berfungsi. Nama secrets yang dipakai: `SSH_HOST`, `SSH_USERNAME` (`rkkyweb`), `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, serta `SSH_PORT` opsional (default 22). Jangan menempelkan nilainya ke issue, chat, atau log.
+4. Setelah prasyarat selesai, Actions → **Deploy CampusSpace** → **Run workflow** → branch **main**. Ini membangun dan menguji ulang tip main. Hindari rerun commit lama karena pemeriksaan tip main akan menolaknya.
+5. Cocokkan SHA lengkap pada run, `origin/main`, dan `https://rkky.my.id/health/campusspace`. Hasil yang diterima: HTTP 200, `ready=true`, `mode=normal`, `release=<SHA target>`, job deploy sukses dan record `DEPLOYED`. Push berikutnya ke `main` mengikuti jalur yang sama otomatis.
+
+Instruksi di bawah memuat prosedur historis. Persiapan root/symlink yang sudah selesai tidak perlu diulang; gunakan current release sebelumnya yang sehat untuk rollback, bukan checkout dengan ownership berbeda.
+
 Laravel memerlukan PHP 8.4, cURL/OpenSSL, file sessions dan file cache. Pasang Composer pada host, build Vite di CI. Simpan APP_KEY production yang sudah ada. Gunakan APP_ENV=production, APP_DEBUG=false, APP_URL=https://rkky.my.id, SESSION_DRIVER=file, SESSION_ENCRYPT=true, SESSION_SECURE_COOKIE=true, CACHE_STORE=file dan QUEUE_CONNECTION=sync. Isi SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, lalu aktifkan SUPABASE_REALTIME_ENABLED setelah migrasi sinyal dan pengujian subscription. Jangan memasang service_role pada frontend. Gunakan nama cookie khusus aplikasi. Hanya access token berumur pendek yang dikirim ke SDK Realtime melalui POST same-origin, CSRF dan no-store.
 
 ## Prasyarat cutover, sesudah persetujuan
