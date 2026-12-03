@@ -27,7 +27,7 @@ class ReleaseTests(unittest.TestCase):
             (project / '.git').mkdir()
             (project / '.env').write_text('APP_KEY=LOCAL_FIXTURE_KEY\n')
             for name in ['storage/app/public', 'storage/app/private', 'storage/framework/sessions',
-                         'storage/framework/cache/data', 'storage/logs', 'storage/framework/views',
+                         'storage/framework/cache/data', 'storage/framework/cache/locks', 'storage/logs', 'storage/framework/views',
                          'bootstrap/cache', 'public/build/assets']:
                 (project / name).mkdir(parents=True, exist_ok=True)
             (project / 'storage/app/campusspace-release').write_text(OLD)
@@ -136,6 +136,9 @@ else:print(body)
                 self.assertEqual((selected / '.env').resolve(), project / '.env')
                 self.assertEqual((selected / 'storage/framework/sessions').resolve(),
                                  project / 'storage/framework/sessions')
+                self.assertTrue((selected / 'storage/framework/cache/locks').is_symlink())
+                self.assertEqual((selected / 'storage/framework/cache/locks').resolve(),
+                                 project / 'storage/framework/cache/locks')
             else:
                 self.assertEqual(selected, project)
                 self.assertIn('production-readiness' if scenario == 'readiness-failure' else 'ROLLBACK',

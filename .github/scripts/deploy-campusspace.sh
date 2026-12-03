@@ -93,6 +93,10 @@ for shared in storage/app/public storage/app/private storage/framework/sessions 
     mkdir -p "$(dirname "$shared")"
     ln -s -- "$project/$shared" "$shared"
 done
+# PHP-FPM owns the existing lock tree. Share it across releases so session locks
+# remain consistent; the deployment user only needs traversal, not lock writes.
+[[ -d "$project/storage/framework/cache/locks" && -x "$project/storage/framework/cache/locks" ]] || fail "shared PHP-FPM cache lock directory is unavailable"
+ln -s -- "$project/storage/framework/cache/locks" storage/framework/cache/locks
 ln -s -- "$project/storage/app/public" public/storage
 for path in storage/framework/views bootstrap/cache; do
     mkdir -p "$path"
@@ -125,6 +129,7 @@ verify_https() {
             500|503) printf 'HTTPS returned %s for %s. Check the site PHP-FPM and Laravel logs.\n' "$status" "$path" >&2 ;;
             *) printf 'HTTPS returned %s for %s. Expected HTTP 200 from CampusSpace.\n' "$status" "$path" >&2 ;;
         esac
+        diagnostic "FAIL phase=$phase HTTPS status=$status path=$path"
         return 1
     else
         result=$?
