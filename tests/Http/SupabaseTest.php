@@ -244,6 +244,26 @@ class SupabaseTest extends TestCase
         $this->get('/auth/confirm?token_hash=example-hash&type=signup')->assertRedirect('/dashboard')->assertSessionHas('supabase.access_token', 'token');
     }
 
+    public function test_email_template_callback_posts_hash_to_supabase_and_stores_server_session(): void
+    {
+        Http::fake(['*/auth/v1/verify' => Http::response(['access_token' => 'token', 'refresh_token' => 'refresh', 'expires_in' => 3600])]);
+        $this->get('/auth/confirm?token_hash=template-hash&type=email')
+            ->assertRedirect('/dashboard')
+            ->assertSessionHas('supabase.access_token', 'token')
+            ->assertSessionHas('supabase.refresh_token', 'refresh');
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/auth/v1/verify')
+            && $request['token_hash'] === 'template-hash' && $request['type'] === 'email'
+            && $request->hasHeader('apikey', 'sb_publishable_test'));
+    }
+
+    public function test_rejected_confirmation_does_not_create_a_session(): void
+    {
+        Http::fake(['*/auth/v1/verify' => Http::response(['error_code' => 'otp_expired'], 403)]);
+        $this->get('/auth/confirm?token_hash=expired-hash&type=email')
+            ->assertForbidden()->assertSessionMissing('supabase');
+    }
+
     public function test_postgrest_denial_does_not_fall_back_to_secret_key(): void
     {
         session()->put('supabase.access_token', 'user-token');
