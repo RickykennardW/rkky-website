@@ -9,7 +9,6 @@
         'required_facilities' => $period['facility'] ?? [], 'quantities' => array_filter($period['quantities'] ?? []),
     ];
     $roomUrl = route('rooms.show', $selection);
-    $bookingUrl = route('bookings.create', $selection);
 @endphp
 <article class="panel flex min-w-0 flex-col overflow-hidden">
     <div class="relative flex aspect-[2.35] items-end overflow-hidden bg-raised">
@@ -32,12 +31,12 @@
             <p class="mt-1 text-sm text-muted">{{ $room->location }}</p>
         </div>
         <p class="flex items-center gap-2 text-sm text-muted"><x-icon name="users" class="size-4" />Kapasitas {{ $room->capacity }} orang</p>
+        <p class="text-sm text-muted">{{ $room->layout['type'] ?? 'Ruangan' }} · {{ !empty($room->layout['flexible']) ? 'Layout fleksibel' : 'Layout tetap' }}</p>
         @if($room->facilities->isNotEmpty())
             <div class="flex flex-wrap gap-1.5">@foreach($room->facilities->take(3) as $entry)<span class="chip">{{ __('campusspace.facilities.'.$entry->facility) }}</span>@endforeach</div>
         @endif
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-        <a href="{{ $roomUrl }}" class="inline-flex min-h-11 items-center text-sm font-medium text-muted hover:text-ink hover:underline" aria-label="Detail {{ $room->name }}">Detail</a>
-        <a href="{{ $bookingUrl }}" class="button {{ $available ? 'button-primary' : 'button-secondary' }}" aria-label="Pilih {{ $room->name }}">Pilih ruangan <x-icon name="arrow-right" class="size-4" /></a>
+    <div class="border-t border-line px-4 py-3">
+        <a href="{{ $roomUrl }}" class="button button-secondary" aria-label="Lihat Detail {{ $room->name }}">Lihat Detail <x-icon name="arrow-right" class="size-4" /></a>
     </div>
 </article>

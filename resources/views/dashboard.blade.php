@@ -11,17 +11,17 @@
     </div>
 </section>
 @if($user)
-    <section class="panel flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5" aria-labelledby="quick-booking">
-        <div class="flex min-w-0 items-center gap-3">
-            <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-brand/10 text-accent">
-                <x-icon name="calendar-plus" class="size-5" />
-            </span>
-            <div class="grid gap-1">
-                <h2 id="quick-booking" class="section-title">Peminjaman cepat</h2>
-                <p class="muted">Sudah tahu yang ingin dipinjam? Langsung isi pengajuan.</p>
-            </div>
-        </div>
-        <a class="button button-secondary self-start sm:self-auto" href="{{ route('bookings.create') }}">Ajukan Peminjaman <x-icon name="arrow-right" class="size-4" /></a>
+    <section class="grid gap-4 sm:grid-cols-2" aria-label="Mulai peminjaman">
+        <a class="panel grid gap-3 p-5 hover:border-brand/50" href="{{ route('rooms.index') }}">
+            <x-icon name="building-2" class="size-7 text-accent" /><h2 class="section-title">Pinjam Ruangan</h2>
+            <p class="muted">Lihat katalog, pilih jadwal, lalu ajukan peminjaman.</p>
+            <span class="text-sm font-semibold text-accent">Cari Ruangan</span>
+        </a>
+        <a class="panel grid gap-3 p-5 hover:border-brand/50" href="{{ route('equipment.index') }}">
+            <x-icon name="boxes" class="size-7 text-accent" /><h2 class="section-title">Pinjam Peralatan</h2>
+            <p class="muted">Pilih peralatan mandiri dan tentukan waktu pengambilan.</p>
+            <span class="text-sm font-semibold text-accent">Lihat Peralatan</span>
+        </a>
     </section>
     <section class="panel grid gap-3 p-4" aria-labelledby="dashboard-active">
         <h2 id="dashboard-active" class="section-title">Peminjaman aktif dan mendatang</h2>

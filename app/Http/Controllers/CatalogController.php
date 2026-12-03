@@ -75,21 +75,19 @@ class CatalogController extends Controller
 
     public function equipment(Request $request): View
     {
-        [$filter, $period] = $this->filters($request, [
+        $filter = $request->validate([
             'category' => ['nullable', Rule::in(Equipment::CATEGORIES)],
             'available' => ['nullable', 'boolean'],
         ]);
-        $available = $period ? $this->availability->resources($request->user(), $period)['equipment'] : null;
+        $now = CarbonImmutable::now(config('campusspace.timezone'));
+        $available = $this->availability->resources($request->user(), new BookingPeriod($now, $now->addMinute()))['equipment'];
         $query = (new ReadQuery(Equipment::class))->orderBy('name')->orderBy('id');
 
         if (isset($filter['category'])) {
             $query->where('category', $filter['category']);
         }
         if ($request->boolean('available')) {
-            $query->where('status', 'available')->whereIn('id', (new ReadQuery(Equipment::class))->get()->filter(fn ($item) => $item->usableQuantity() > 0)->pluck('id')->all());
-            if ($available !== null) {
-                $query->whereIn('id', array_keys(array_filter($available)));
-            }
+            $query->where('status', 'available')->whereIn('id', array_keys(array_filter($available)));
         }
 
         return view('catalog.equipment', [

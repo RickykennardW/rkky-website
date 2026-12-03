@@ -149,6 +149,7 @@ class SupabaseTest extends TestCase
         $this->fakeIdentity();
         Http::fake([
             '*/rest/v1/rpc/list_notifications' => Http::response(['items' => [], 'total' => 0]),
+            '*/rest/v1/rpc/resource_availability' => Http::response(['rooms' => [], 'equipment' => []]),
             '*/rest/v1/rooms*' => Http::response([]),
             '*/rest/v1/equipment*' => Http::response([]),
             '*/rest/v1/bookings*' => Http::response([]),

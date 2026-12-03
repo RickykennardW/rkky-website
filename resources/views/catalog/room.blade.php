@@ -20,6 +20,7 @@
         <div class="grid gap-4 p-5">
             <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="section-title">Fasilitas ruangan</h2><x-status :status="$room->active ? 'check schedule' : 'unavailable'" /></div>
             <p class="muted">{{ $room->description }}</p>
+            <p class="muted">{{ $room->layout['type'] ?? 'Ruangan' }} · {{ !empty($room->layout['flexible']) ? 'Layout fleksibel' : 'Layout tetap' }}</p>
             <div class="flex flex-wrap gap-2">
                 <span class="chip"><x-icon name="users" class="size-3.5" />{{ $room->capacity }} orang</span>
             </div>
@@ -27,6 +28,7 @@
             <details>
                 <summary class="w-fit py-1.5 text-sm text-accent">Lihat detail penataan</summary>
                 <p class="muted mt-2">{{ $room->chairs }} kursi Â· {{ $room->tables_count }} meja</p>
+                <p class="muted">{{ !empty($room->layout['chairs_movable']) ? 'Kursi dapat dipindah' : 'Kursi tetap' }} · {{ !empty($room->layout['tables_movable']) ? 'Meja dapat dipindah' : 'Meja tetap' }}</p>
                 @if($room->active)<a href="{{ route('planner.show', ['room' => $room->id, ...Arr::only($filter, ['participants', 'committee'])]) }}" class="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline">Atur denah dan perlengkapan</a>@endif
             </details>
         </div>
