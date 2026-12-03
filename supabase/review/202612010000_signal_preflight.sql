@@ -1,4 +1,5 @@
 begin read only;
+set local statement_timeout='15s';
 do $check$
 begin
  if not exists(select 1 from campus_private.https_transition_state where status='applied')

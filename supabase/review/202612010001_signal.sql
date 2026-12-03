@@ -1,4 +1,7 @@
 begin;
+-- Fail safely if a busy production table cannot be locked promptly.
+set local lock_timeout='5s';
+set local statement_timeout='60s';
 select pg_advisory_xact_lock(832150425);
 do $check$
 begin

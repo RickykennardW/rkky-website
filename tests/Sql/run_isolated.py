@@ -101,6 +101,13 @@ assert shape()==applied_shape, 'Reactivation did not restore the applied fixture
 sql("create publication supabase_realtime;", "test_publication")
 file("supabase/review/202612010000_signal_preflight.sql", "signal_preflight")
 file("supabase/review/202612010001_signal.sql", "signal_install")
+file("supabase/review/202612010003_signal_verification.sql", "signal_verification")
+# Repeating installation must reject the signal instead of overwriting it.
+signal_before=scalar("select md5(row_to_json(s)::text) from public.campusspace_status_signal s")
+r=subprocess.run(args+['-d',DB],input=(ROOT/'supabase/review/202612010001_signal.sql').read_text(),encoding='utf-8',capture_output=True,env=env)
+assert r.returncode != 0 and 'Requires applied HTTPS transition' in r.stderr
+assert scalar("select md5(row_to_json(s)::text) from public.campusspace_status_signal s")==signal_before
+print('repeat_signal_install_rejected PASS')
 file("tests/Sql/realtime.sql", "signal_behavior")
 file("supabase/review/202612010002_signal_rollback.sql", "signal_retire")
 before=scalar(fingerprint)
