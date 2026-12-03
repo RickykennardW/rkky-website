@@ -27,6 +27,7 @@
                 @error('room_id')<span class="text-xs text-negative">{{ $message }}</span>@enderror
             </label>
             <x-period-fields :period="$period" required compact />
+            <p class="text-xs text-muted">Sisakan jeda minimal 30 menit dari jadwal peminjaman lain.</p>
             <div class="grid gap-2" x-cloak>
                 <p role="status" class="text-sm" x-bind:class="availabilityError ? 'text-negative' : 'text-positive'" x-text="checking ? 'Memeriksa jadwal…' : availabilityMessage"></p>
                 <div class="flex flex-wrap gap-2" x-show="roomUnavailable">

@@ -10,15 +10,28 @@ use JsonException;
 
 class SmartRoomPlanner
 {
-    public const EVENTS = ['Seminar', 'Meeting', 'Workshop', 'Presentation', 'General Event'];
+    public const EVENTS = ['Workshop', 'Seminar'];
 
-    public const ARRANGEMENTS = ['Theater', 'Classroom', 'U-Shape', 'Group / Cluster'];
+    public const ARRANGEMENTS = ['Theater', 'Classroom', 'U-Shape', 'Group / Cluster', 'Face-to-Face', 'Semi Circle'];
 
     public const QUANTITIES = ['chairs', 'tables', 'microphones', 'projectors', 'cables'];
 
+    public const SUGGESTIONS = [
+        'Workshop' => [
+            ['label' => 'Cluster Group', 'arrangement' => 'Group / Cluster'],
+            ['label' => 'Face-to-Face Workshop', 'arrangement' => 'Face-to-Face'],
+            ['label' => 'U-Shape Workshop', 'arrangement' => 'U-Shape'],
+        ],
+        'Seminar' => [
+            ['label' => 'Center Speaker', 'arrangement' => 'Theater'],
+            ['label' => 'Semi Circle', 'arrangement' => 'Semi Circle'],
+            ['label' => 'Front Seminar', 'arrangement' => 'Classroom'],
+        ],
+    ];
+
     public const DEFAULTS = [
         'eventType' => 'Seminar', 'participants' => 24, 'committee' => 4,
-        'presentation' => true, 'registrationDesk' => false, 'discussion' => false,
+        'presentation' => true, 'registrationDesk' => false,
     ];
 
     public static function rules(): array
@@ -29,7 +42,6 @@ class SmartRoomPlanner
             'committee' => ['required', 'integer', 'between:0,500'],
             'presentation' => ['required', 'boolean'],
             'registrationDesk' => ['required', 'boolean'],
-            'discussion' => ['required', 'boolean'],
             'arrangement' => ['nullable', Rule::in(self::ARRANGEMENTS)],
             ...array_fill_keys(self::QUANTITIES, ['nullable', 'integer', 'between:0,500']),
         ];
@@ -41,26 +53,33 @@ class SmartRoomPlanner
         $committee = (int) $input['committee'];
         $presentation = (bool) $input['presentation'];
         $registration = (bool) $input['registrationDesk'];
-        $discussion = (bool) $input['discussion'];
-        $arrangement = $input['arrangement'] ?? match (true) {
-            $discussion || $input['eventType'] === 'Workshop' => 'Group / Cluster',
-            $input['eventType'] === 'Meeting' => 'U-Shape',
-            default => 'Theater',
-        };
+        $arrangement = $input['arrangement'] ?? ($input['eventType'] === 'Workshop' ? 'Group / Cluster' : 'Theater');
 
-        $chairs = (int) ($input['chairs'] ?? $participants + ceil($committee / 2));
-        $tableSeats = $arrangement === 'Group / Cluster' ? 4 : 2;
+        $chairs = $this->quantity($input, 'chairs', $participants + (int) ceil($committee / 2));
+        $tableSeats = in_array($arrangement, ['Theater', 'Semi Circle'], true) ? 0 : 2;
 
         return [
             'eventType' => $input['eventType'], 'participants' => $participants, 'committee' => $committee,
-            'presentation' => $presentation, 'registrationDesk' => $registration, 'discussion' => $discussion,
+            'presentation' => $presentation, 'registrationDesk' => $registration,
             'arrangement' => $arrangement,
             'chairs' => $chairs,
-            'tables' => (int) ($input['tables'] ?? (($arrangement === 'Theater' ? 0 : ceil($chairs / $tableSeats)) + (int) $registration)),
-            'microphones' => (int) ($input['microphones'] ?? ($presentation ? ($participants >= 50 ? 2 : 1) : 0)),
-            'projectors' => (int) ($input['projectors'] ?? (int) $presentation),
-            'cables' => (int) ($input['cables'] ?? ((int) $presentation + (int) $registration)),
+            'tables' => $this->quantity($input, 'tables', ($tableSeats === 0 ? 0 : (int) ceil($chairs / $tableSeats)) + (int) $registration),
+            'microphones' => $this->quantity($input, 'microphones', $presentation ? ($participants >= 50 ? 2 : 1) : 0),
+            'projectors' => $this->quantity($input, 'projectors', (int) $presentation),
+            'cables' => $this->quantity($input, 'cables', (int) $presentation + (int) $registration),
         ];
+    }
+
+    public function estimateForRoom(Room $room, array $input): array
+    {
+        $plan = $this->estimate($input);
+        $plan['chairs'] = $this->quantity($input, 'chairs', $room->chairs);
+        $defaultTables = in_array($plan['arrangement'], ['Theater', 'Semi Circle'], true)
+            ? (int) $plan['registrationDesk']
+            : $room->tables_count;
+        $plan['tables'] = $this->quantity($input, 'tables', $defaultTables);
+
+        return $plan;
     }
 
     public function decode(string $serialized): array
@@ -80,11 +99,11 @@ class SmartRoomPlanner
 
     public function generate(Room $room, array $plan): array
     {
-        if (! RoomGeometry::isUsable($room->layout)) {
+        $layout = RoomGeometry::forPlanning($room->layout);
+        if ($layout === null) {
             return $this->result($plan, [], null, 'An administrator needs to configure the room dimensions and door.');
         }
 
-        $layout = RoomGeometry::normalize($room->layout);
         $width = $layout['width'];
         $depth = $layout['depth'];
         $door = $layout['door'];
@@ -98,7 +117,8 @@ class SmartRoomPlanner
             'west' => $this->rectangle('clearance', 0, $door['offset'], $door['clearance'], $door['width']),
             'east' => $this->rectangle('clearance', $width - $door['clearance'], $door['offset'], $door['clearance'], $door['width']),
         };
-        $aisle = $this->rectangle('clearance', $width / 2 - 0.45, 0.25, 0.9, $depth - 0.5);
+        $aisleStart = $plan['presentation'] ? 1.35 : 0.25;
+        $aisle = $this->rectangle('clearance', $width / 2 - 0.45, $aisleStart, 0.9, $depth - $aisleStart - 0.5);
         $corridorCenter = $entry['x'] + $entry['width'] / 2 - 0.45;
         $corridorLeft = min($corridorCenter, $aisle['x']);
         $corridor = $this->rectangle(
@@ -167,8 +187,13 @@ class SmartRoomPlanner
             return false;
         };
 
-        if ($plan['presentation'] && ! $place('stage', min(3, $width / 2 - 0.7), 0.9)) {
-            return $invalid('There is no clear space for a presentation area.');
+        if ($plan['presentation']) {
+            $stageWidth = min(3, $width / 2 - 0.7);
+            $stage = $this->rectangle('stage', ($width - $stageWidth) / 2, 0.35, $stageWidth, 0.9);
+            if (! $fits([$stage])) {
+                return $invalid('There is no clear space for a presentation area.');
+            }
+            $items[] = $stage;
         }
         if ($plan['registrationDesk'] && ! $place('registration', 1.4, 0.65, $door['wall'] !== 'north')) {
             return $invalid('The registration desk cannot fit without blocking access.');
@@ -178,19 +203,21 @@ class SmartRoomPlanner
         $tables = $plan['tables'] - (int) $plan['registrationDesk'];
         $arrangement = $plan['arrangement'];
         $group = $arrangement === 'Group / Cluster';
+        $faceToFace = $arrangement === 'Face-to-Face';
         $startY = $plan['presentation'] ? 1.6 : 0.45;
-        $placeBundle = function (float $x, float $y, int $size, bool $vertical = false, bool $mirrored = false) use (&$items, &$seats, &$tables, $fits, $group): void {
+        $placeBundle = function (float $x, float $y, int $size, bool $vertical = false, bool $mirrored = false) use (&$items, &$seats, &$tables, $fits, $group, $faceToFace): void {
             if ($seats < 1 || $tables < 1) {
                 return;
             }
 
-            $bundle = [$this->rectangle('table', $x + ($vertical && ! $mirrored ? 0.56 : 0), $y + ($group ? 0.54 : 0),
+            $bundle = [$this->rectangle('table', $x + ($vertical && ! $mirrored ? 0.56 : 0), $y + ($group || $faceToFace ? 0.54 : 0),
                 $vertical ? 0.62 : 1.35, $vertical ? 1.35 : 0.64)];
             $chairCount = min($seats, $size);
             for ($index = 0; $index < $chairCount; $index++) {
                 $position = $index % 2 * 0.67 + 0.08;
                 $chairX = $vertical ? $x + ($mirrored ? 0.74 : 0) : $x + $position;
-                $chairY = $vertical ? $y + $position : $y + ($group ? ($index < 2 ? 0 : 1.31) : 0.78);
+                $chairX = $faceToFace && ! $vertical ? $x + 0.45 : $chairX;
+                $chairY = $vertical ? $y + $position : ($faceToFace ? $y + ($index % 2 === 0 ? 0 : 1.23) : $y + ($group ? ($index < 2 ? 0 : 1.31) : 0.78));
                 $bundle[] = $this->rectangle('chair', $chairX, $chairY, 0.45, 0.45);
             }
             if ($fits($bundle)) {
@@ -204,7 +231,7 @@ class SmartRoomPlanner
             foreach ($this->positions(0.5, $width - 1.6, 1.65) as $x) {
                 $placeBundle($x, $startY, 2);
             }
-            foreach ($this->positions($startY + 1.55, $depth - 1.55, 1.65) as $y) {
+            foreach ($this->positions($startY + 1.3, $depth - 1.55, 1.35) as $y) {
                 $placeBundle(0.45, $y, 2, true);
                 $placeBundle($width - 1.65, $y, 2, true, true);
             }
@@ -219,11 +246,40 @@ class SmartRoomPlanner
                     }
                 }
             }
+        } elseif ($arrangement === 'Semi Circle') {
+            $centerX = $width / 2;
+            $centerY = $startY + 0.9;
+            $maxRadius = min($width / 2 - 0.5, $depth - $centerY - 0.5);
+            for ($radius = 1.75; $radius <= $maxRadius && $seats > 0; $radius += 0.75) {
+                $count = max(6, (int) floor(M_PI * $radius / 0.75));
+                for ($index = 0; $index < $count && $seats > 0; $index++) {
+                    $angle = M_PI * ($index + 0.5) / $count;
+                    $chair = $this->rectangle(
+                        'chair',
+                        $centerX + $radius * cos($angle) - 0.225,
+                        $centerY + $radius * sin($angle) - 0.225,
+                        0.45,
+                        0.45,
+                    );
+                    if ($fits([$chair])) {
+                        $items[] = $chair;
+                        $seats--;
+                    }
+                }
+            }
         } else {
-            $columns = $this->positions(0.45, $width - 1.5, $group ? 1.95 : 1.65);
-            foreach ($this->positions($startY, $depth - 0.85, $group ? 2.1 : 1.55) as $y) {
+            $columns = $group
+                ? [
+                    ...$this->positions(0.45, $width / 2 - 1.8, 1.95),
+                    ...$this->positions($width / 2 + 0.75, $width - 1.55, 1.7),
+                ]
+                : $this->positions(0.45, $width - 1.5, 1.65);
+            $rows = $group
+                ? $this->positions($startY, $depth - 2.5, 2.1)
+                : $this->positions($startY, $depth - 0.85, 1.55);
+            foreach ($rows as $y) {
                 foreach ($columns as $x) {
-                    $placeBundle($x, $y, $group ? 4 : 2);
+                    $placeBundle($x, $y, 2);
                 }
             }
         }
@@ -265,6 +321,13 @@ class SmartRoomPlanner
     private function rectangle(string $kind, float $x, float $y, float $width, float $depth): array
     {
         return compact('kind', 'x', 'y', 'width', 'depth');
+    }
+
+    private function quantity(array $input, string $key, int $default): int
+    {
+        return array_key_exists($key, $input) && $input[$key] !== null && $input[$key] !== ''
+            ? (int) $input[$key]
+            : $default;
     }
 
     private function result(array $plan, array $items, ?array $layout, ?string $error = null): array

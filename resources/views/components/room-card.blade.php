@@ -12,8 +12,8 @@
 @endphp
 <article class="panel flex min-w-0 flex-col overflow-hidden">
     <div class="relative flex aspect-[2.35] items-end overflow-hidden bg-raised">
-        @if($room->thumbnail())
-            <img src="{{ asset('images/rooms/'.$room->thumbnail().'.svg') }}" alt="" loading="lazy" class="absolute inset-0 size-full object-cover">
+        @if($room->photoPath())
+            <img src="{{ asset($room->photoPath()) }}" alt="" loading="lazy" class="absolute inset-0 size-full object-cover">
         @else
             <x-icon name="building-2" class="absolute inset-0 m-auto size-10 text-muted" />
         @endif
@@ -30,8 +30,11 @@
             <h3 class="text-base font-semibold tracking-tight">{{ $room->name }}</h3>
             <p class="mt-1 text-sm text-muted">{{ $room->location }}</p>
         </div>
-        <p class="flex items-center gap-2 text-sm text-muted"><x-icon name="users" class="size-4" />Kapasitas {{ $room->capacity }} orang</p>
-        <p class="text-sm text-muted">{{ $room->layout['type'] ?? 'Ruangan' }}  |  {{ !empty($room->layout['flexible']) ? 'Layout fleksibel' : 'Layout tetap' }}</p>
+        <div class="flex flex-wrap gap-2">
+            <span class="chip"><x-icon name="users" class="size-3.5" />{{ $room->capacity }} orang</span>
+            <span class="chip">{{ $room->layoutLabel() }}</span>
+            <span class="chip">{{ $room->supportsFlexibleLayout() ? 'Layout fleksibel' : 'Layout tetap' }}</span>
+        </div>
         @if($room->facilities->isNotEmpty())
             <div class="flex flex-wrap gap-1.5">@foreach($room->facilities->take(3) as $entry)<span class="chip">{{ __('campusspace.facilities.'.$entry->facility) }}</span>@endforeach</div>
         @endif

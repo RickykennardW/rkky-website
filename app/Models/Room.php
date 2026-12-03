@@ -11,21 +11,18 @@ class Room extends Model
 
     public const FACILITIES = ['Projector', 'Air conditioning', 'Whiteboard', 'Audio system', 'Wi-Fi', 'Accessible entry'];
 
-    public function thumbnail(): string
-    {
-        return match (true) {
-            str_starts_with($this->name, 'Classroom') => 'classroom',
-            str_starts_with($this->name, 'Workshop') => 'workshop',
-            str_starts_with($this->name, 'Seminar') => 'seminar',
-            str_starts_with($this->name, 'Theater') => 'theater',
-            str_starts_with($this->name, 'Main Auditorium') => 'auditorium',
-            str_starts_with($this->name, 'Computer Lab') => 'computer-lab',
-            str_starts_with($this->name, 'Multimedia Lab') => 'multimedia-lab',
-            str_starts_with($this->name, 'Creative Studio') => 'studio',
-            str_starts_with($this->name, 'Multipurpose Hall') => 'hall',
-            default => $this->photo ?? 'seminar',
-        };
-    }
+    private const PRESENTATION = [
+        'classroom a101' => ['image' => 'classroom.png', 'type' => 'Classroom'],
+        'classroom a102' => ['image' => 'classroom-fixed.jpg', 'type' => 'Fixed lecture classroom'],
+        'workshop room b201' => ['image' => 'workshop.jpg', 'type' => 'Workshop room'],
+        'seminar room b202' => ['image' => 'seminar-room.jpg', 'type' => 'Seminar room'],
+        'theater room' => ['image' => 'seminar.png', 'type' => 'Lecture theater'],
+        'main auditorium' => ['image' => 'auditorium.jpg', 'type' => 'Auditorium'],
+        'computer lab c301' => ['image' => 'computer-lab.jpg', 'type' => 'Computer lab'],
+        'multimedia lab c302' => ['image' => 'multimedia-lab.jpg', 'type' => 'Multimedia lab'],
+        'creative studio' => ['image' => 'creative-studio.jpg', 'type' => 'Creative studio'],
+        'multipurpose hall' => ['image' => 'hall.png', 'type' => 'Multipurpose hall'],
+    ];
 
     public $incrementing = false;
 
@@ -41,5 +38,32 @@ class Room extends Model
     public function facilities(): HasMany
     {
         return $this->hasMany(RoomFacility::class)->orderBy('facility');
+    }
+
+    public function photoPath(): ?string
+    {
+        $image = $this->presentation()['image'] ?? match ($this->photo) {
+            'seminar' => 'seminar.png',
+            'classroom' => 'classroom.png',
+            'hall' => 'hall.png',
+            default => null,
+        };
+
+        return $image ? 'images/rooms/'.$image : null;
+    }
+
+    public function layoutLabel(): string
+    {
+        return $this->presentation()['type'] ?? $this->layout['type'] ?? 'Ruang kampus';
+    }
+
+    public function supportsFlexibleLayout(): bool
+    {
+        return ($this->layout['flexible'] ?? false) === true;
+    }
+
+    private function presentation(): array
+    {
+        return self::PRESENTATION[mb_strtolower(trim((string) $this->name))] ?? [];
     }
 }

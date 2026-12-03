@@ -64,15 +64,28 @@ export function roomPlanner() {
     error: "",
     loading: false,
     requestVersion: 0,
+    suggestionSets: {},
 
     init() {
       this.result = JSON.parse(this.$root.dataset.initial);
+      this.suggestionSets = JSON.parse(this.$root.dataset.suggestions);
       this.$nextTick(() => drawRoomPlan(this.$refs.drawing, this.result));
+    },
+
+    suggestions() {
+      const eventType = this.$refs.planForm.elements.eventType.value;
+      return this.suggestionSets[eventType] ?? [];
     },
 
     dimensions() {
       const layout = this.result?.layout;
-      return layout ? layout.width + " m × " + layout.depth + " m · measured room dimensions" : "Room dimensions unavailable";
+      const source = this.$root.dataset.approximateGeometry === "1" ? "ukuran awal" : "ukuran tercatat";
+      return layout ? layout.width + " m × " + layout.depth + " m · " + source : "Dimensi ruangan belum tersedia";
+    },
+
+    inventoryLabel() {
+      const plan = this.result?.plan;
+      return plan ? plan.chairs + " kursi · " + plan.tables + " meja" : "";
     },
 
     async calculate() {
@@ -82,9 +95,14 @@ export function roomPlanner() {
         this.error = "Check the event and equipment quantities.";
         return;
       }
+      const arrangement = this.$refs.planForm.elements.arrangement;
+      const available = this.suggestions();
+      if (!available.some((suggestion) => suggestion.arrangement === arrangement.value)) {
+        arrangement.value = available[0]?.arrangement ?? "";
+      }
       const version = ++this.requestVersion;
       const fields = Object.fromEntries(new FormData(this.$refs.planForm));
-      for (const field of ["presentation", "registrationDesk", "discussion"]) {
+      for (const field of ["presentation", "registrationDesk"]) {
         fields[field] = fields[field] === "1";
       }
       this.loading = true;
@@ -119,7 +137,7 @@ export function roomPlanner() {
       for (const input of this.$refs.planForm.querySelectorAll("[data-override]")) {
         input.value = "";
       }
-      this.$refs.planForm.elements.arrangement.value = "";
+      this.$refs.planForm.elements.arrangement.value = this.suggestions()[0]?.arrangement ?? "";
       this.calculate();
     },
 

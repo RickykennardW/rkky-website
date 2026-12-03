@@ -3,12 +3,15 @@
 namespace Tests\Http;
 
 use App\Models\Booking;
+use App\Models\EquipmentLoan;
 use App\Models\Profile;
 use App\Models\Room;
 use App\Models\User;
 use App\Services\BookingPeriod;
 use App\Services\Inventory;
+use App\Services\ProductionReadiness;
 use App\Services\Reservations;
+use App\Services\RoomGeometry;
 use App\Services\Supabase\AuthSession;
 use App\Services\Supabase\Client;
 use App\Services\Supabase\ReadQuery;
@@ -22,6 +25,10 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class SupabaseTest extends TestCase
 {
     private const ID = '11111111-1111-4111-8111-111111111111';
+
+    private const FLEXIBLE_ROOM_ID = '22222222-2222-4222-8222-222222222222';
+
+    private const FIXED_ROOM_ID = '33333333-3333-4333-8333-333333333333';
 
     protected function setUp(): void
     {
@@ -44,6 +51,26 @@ class SupabaseTest extends TestCase
             '*/auth/v1/user' => Http::response(['id' => self::ID, 'email' => 'student@example.test', 'email_confirmed_at' => $verified ? '2026-11-01T00:00:00Z' : null, 'user_metadata' => ['role' => 'admin']]),
             '*/rest/v1/profiles*' => Http::response([['id' => self::ID, 'full_name' => 'Campus User', 'email' => 'student@example.test', 'role' => $role]]),
         ]);
+    }
+
+    private function roomFixture(string $id, string $name, int $chairs, int $tables): array
+    {
+        $flexible = in_array($name, [
+            'Classroom A101', 'Workshop Room B201', 'Seminar Room B202', 'Creative Studio', 'Multipurpose Hall',
+        ], true);
+
+        return [
+            'id' => $id, 'name' => $name, 'location' => 'Campus, Lantai 1',
+            'description' => 'Ruangan untuk kegiatan kampus.', 'capacity' => $chairs,
+            'chairs' => $chairs, 'tables_count' => $tables, 'photo' => 'classroom',
+            'active' => true, 'layout' => [
+                ...RoomGeometry::DEFAULT,
+                'type' => 'Classroom',
+                'flexible' => $flexible,
+                'chairs_movable' => $flexible,
+                'tables_movable' => $flexible,
+            ], 'facilities' => [],
+        ];
     }
 
     public function test_homepage_is_public_and_features_protected(): void
@@ -87,44 +114,104 @@ class SupabaseTest extends TestCase
         Http::assertSent(fn ($r) => str_contains($r->url(), '/rest/v1/rooms') && $r->hasHeader('Authorization', 'Bearer user-token') && $r->hasHeader('apikey', 'sb_publishable_test'));
     }
 
-    public function test_room_illustrations_cover_distinct_room_types(): void
-    {
-        $names = ['Classroom A101' => 'classroom', 'Seminar Room B202' => 'seminar',
-            'Theater Room' => 'theater', 'Main Auditorium' => 'auditorium',
-            'Computer Lab C301' => 'computer-lab', 'Multimedia Lab C302' => 'multimedia-lab',
-            'Creative Studio' => 'studio', 'Multipurpose Hall' => 'hall'];
-        foreach ($names as $name => $image) {
-            $room = new Room;
-            $room->name = $name;
-            $this->assertSame($image, $room->thumbnail());
-            $this->assertFileExists(public_path('images/rooms/'.$image.'.svg'));
-        }
-    }
-
-    public function test_smart_layout_only_on_flexible_rooms_and_shows_three_category_options(): void
+    public function test_room_detail_keeps_calendar_in_desktop_column_and_shows_flexible_assistant(): void
     {
         $this->fakeIdentity();
-        $state = (object) ['flexible' => true];
         Http::fake([
-            '*/rest/v1/rooms*' => fn () => Http::response([[
-                'id' => self::ID, 'name' => 'Creative Studio', 'location' => 'Lantai 2',
-                'description' => 'Studio', 'capacity' => 20, 'chairs' => 20, 'tables_count' => 5,
-                'active' => true, 'photo' => 'seminar',
-                'layout' => ['type' => 'Studio', 'flexible' => $state->flexible], 'facilities' => [],
-            ]]),
+            '*/rest/v1/rooms*' => Http::response([$this->roomFixture(self::FLEXIBLE_ROOM_ID, 'Classroom A101', 30, 15)]),
             '*/rest/v1/rpc/room_schedule' => Http::response([]),
         ]);
-        $this->withSession($this->sessionTokens())->get('/rooms/'.self::ID.'?layout=seminar')
-            ->assertOk()->assertSee('Smart Layout Assistant')->assertSee('Center Speaker')
-            ->assertSee('Semi Circle')->assertSee('Front Seminar')->assertDontSee('Cluster Group');
+
+        $this->withSession($this->sessionTokens())->get('/rooms/'.self::FLEXIBLE_ROOM_ID)
+            ->assertOk()
+            ->assertSee('images/rooms/classroom.png')
+            ->assertSee('lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]', false)
+            ->assertSee('Smart Layout Assistant')
+            ->assertSee('Kalender ruangan');
+    }
+
+    public function test_room_search_renders_distinct_photo_thumbnails_for_each_room_type(): void
+    {
+        $this->fakeIdentity();
+        $names = [
+            'Classroom A101', 'Classroom A102', 'Workshop Room B201', 'Seminar Room B202',
+            'Theater Room', 'Main Auditorium', 'Computer Lab C301', 'Multimedia Lab C302',
+            'Creative Studio', 'Multipurpose Hall',
+        ];
+        $rooms = [];
+        foreach ($names as $index => $name) {
+            $rooms[] = $this->roomFixture(sprintf('40000000-0000-4000-8000-%012d', $index + 1), $name, 30, 15);
+        }
+        Http::fake([
+            '*/rest/v1/rooms*' => Http::response($rooms, 200, ['Content-Range' => '0-9/10']),
+        ]);
+
+        $response = $this->withSession($this->sessionTokens())->get('/rooms')->assertOk()->assertSee('<img', false);
+        foreach ([
+            'classroom.png', 'classroom-fixed.jpg', 'workshop.jpg', 'seminar-room.jpg', 'seminar.png',
+            'auditorium.jpg', 'computer-lab.jpg', 'multimedia-lab.jpg', 'creative-studio.jpg', 'hall.png',
+        ] as $image) {
+            $response->assertSee('images/rooms/'.$image);
+        }
+        $response->assertSee('Lihat Detail');
+    }
+
+    public function test_planner_offers_inventory_based_suggestions_only_for_flexible_rooms(): void
+    {
+        $this->fakeIdentity();
+        $flexibleRoom = $this->roomFixture(self::FLEXIBLE_ROOM_ID, 'Classroom A101', 30, 15);
+        $flexibleRoom['layout'] = [
+            'type' => 'Classroom', 'flexible' => true,
+            'chairs_movable' => true, 'tables_movable' => true,
+        ];
+        $fixedRoom = $this->roomFixture(self::FIXED_ROOM_ID, 'Classroom A102', 30, 15);
+        Http::fake([
+            '*/rest/v1/rooms*' => Http::sequence()
+                ->push([$flexibleRoom, $fixedRoom])
+                ->push([])
+                ->push([$flexibleRoom, $fixedRoom])
+                ->push([]),
+        ]);
+
+        $this->withSession($this->sessionTokens())->get('/planner?room='.self::FLEXIBLE_ROOM_ID.'&eventType=Workshop')
+            ->assertOk()
+            ->assertSee('30 kursi · 15 meja')
+            ->assertSee('Dimensi belum tercatat; denah sementara memakai ukuran awal 12 × 10 m.')
+            ->assertSee('Cluster Group')
+            ->assertSee('Face-to-Face Workshop')
+            ->assertSee('U-Shape Workshop');
+
         $this->app['auth']->forgetGuards();
-        $this->withSession($this->sessionTokens())->get('/rooms/'.self::ID.'?layout=workshop')
-            ->assertOk()->assertSee('Cluster Group')->assertSee('Face-to-Face Rows')
-            ->assertSee('U-Shape Workshop')->assertDontSee('Center Speaker');
-        $state->flexible = false;
-        $this->app['auth']->forgetGuards();
-        $this->withSession($this->sessionTokens())->get('/rooms/'.self::ID)
-            ->assertOk()->assertDontSee('Smart Layout Assistant');
+        $this->withSession($this->sessionTokens())->get('/planner?room='.self::FIXED_ROOM_ID)->assertNotFound();
+    }
+
+    public function test_booking_form_keeps_removed_optional_sections_hidden(): void
+    {
+        $this->fakeIdentity();
+        Http::fake([
+            '*/rest/v1/rooms*' => Http::response([]),
+            '*/rest/v1/equipment*' => Http::response([]),
+        ]);
+
+        $this->withSession($this->sessionTokens())->get('/book')
+            ->assertOk()
+            ->assertDontSee('Fasilitas yang diperlukan')
+            ->assertDontSee('Bantu atur ruangan');
+    }
+
+    public function test_room_detail_hides_assistant_when_flexible_metadata_is_false(): void
+    {
+        $this->fakeIdentity();
+        $room = $this->roomFixture(self::FLEXIBLE_ROOM_ID, 'Classroom A101', 30, 15);
+        $room['layout']['flexible'] = false;
+        Http::fake([
+            '*/rest/v1/rooms*' => Http::response([$room]),
+            '*/rest/v1/rpc/room_schedule' => Http::response([]),
+        ]);
+
+        $this->withSession($this->sessionTokens())->get('/rooms/'.self::FLEXIBLE_ROOM_ID)
+            ->assertOk()
+            ->assertDontSee('Smart Layout Assistant');
     }
 
     public function test_refresh_rotates_both_tokens(): void
@@ -357,6 +444,7 @@ class SupabaseTest extends TestCase
         }
         Http::assertSentCount(1);
     }
+
     public function test_dashboard_requests_only_the_booking_summary(): void
     {
         $this->fakeIdentity();
@@ -368,7 +456,7 @@ class SupabaseTest extends TestCase
 
     public function test_loan_hydrates_through_booking_equipment(): void
     {
-        $loan = ReadQuery::hydrate(\App\Models\EquipmentLoan::class, ['item' => [
+        $loan = ReadQuery::hydrate(EquipmentLoan::class, ['item' => [
             'equipment' => ['name' => 'Projector'], 'booking' => ['title' => 'Seminar'],
         ]]);
         $this->assertSame('Projector', $loan->equipment->name);
@@ -388,6 +476,7 @@ class SupabaseTest extends TestCase
         Http::fake(['*/rest/v1/bookings*' => Http::response(['code' => 'PGRST200'], 400)]);
         $this->withSession($this->sessionTokens())->get('/dashboard')->assertStatus(502)->assertSessionHas('supabase.access_token');
     }
+
     public function test_realtime_uses_only_authenticated_access_token_and_is_not_cached(): void
     {
         config(['campusspace.realtime_enabled' => true]);
@@ -421,6 +510,7 @@ class SupabaseTest extends TestCase
             'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
             ->assertRedirect('/register')->assertSessionHasErrors('email');
     }
+
     public function test_readiness_rejects_missing_realtime_schema(): void
     {
         config(['campusspace.realtime_enabled' => true]);
@@ -428,7 +518,7 @@ class SupabaseTest extends TestCase
             '*/auth/v1/settings' => Http::response(['mailer_autoconfirm' => false, 'disable_signup' => false]),
             '*/rest/v1/campusspace_status_signal*' => Http::response(['code' => 'PGRST205'], 404),
         ]);
-        $issues = app(\App\Services\ProductionReadiness::class)->issues(true);
+        $issues = app(ProductionReadiness::class)->issues(true);
         $this->assertContains('Realtime signal schema is unavailable; ask the database owner to review the approved SQL.', $issues);
     }
 
@@ -439,7 +529,7 @@ class SupabaseTest extends TestCase
             '*/auth/v1/settings' => Http::response(['mailer_autoconfirm' => false, 'disable_signup' => false]),
             '*/rest/v1/campusspace_status_signal*' => Http::response(['code' => '42501'], 401),
         ]);
-        $issues = app(\App\Services\ProductionReadiness::class)->issues(true);
+        $issues = app(ProductionReadiness::class)->issues(true);
         $this->assertNotContains('Realtime signal schema is unavailable; ask the database owner to review the approved SQL.', $issues);
     }
 }

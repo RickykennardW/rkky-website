@@ -1,16 +1,16 @@
 @extends('layouts.shell')
-@section('title', 'Atur Ruangan')
+@section('title', 'Smart Layout Assistant')
 
 @section('content')
-<x-heading title="Bantu Atur Ruangan" description="Lihat denah dan perkiraan kebutuhan untuk kegiatanmu." />
+<x-heading title="Smart Layout Assistant" description="Lihat susunan yang sesuai dengan inventaris ruang fleksibel." />
 @if(!$room)
-    <x-empty icon="grid-2x2" title="Belum ada ruangan yang bisa diatur" description="Denah tersedia setelah admin melengkapi ukuran ruangan." :href="route('rooms.index')" action="Cari Ruangan" />
+    <x-empty icon="grid-2x2" title="Belum ada ruangan fleksibel" description="Denah tersedia setelah admin melengkapi ukuran ruangan." :href="route('rooms.index')" action="Cari Ruangan" />
 @else
     <div class="grid gap-5" x-data="roomPlanner"
-         data-initial="{{ json_encode($result, JSON_THROW_ON_ERROR) }}" data-preview-url="{{ route('planner.preview') }}" data-book-url="{{ route('bookings.create') }}">
+         data-initial="{{ json_encode($result, JSON_THROW_ON_ERROR) }}" data-suggestions="{{ json_encode($suggestions, JSON_THROW_ON_ERROR) }}" data-preview-url="{{ route('planner.preview') }}" data-book-url="{{ route('bookings.create') }}" data-approximate-geometry="{{ isset($room->layout['width'], $room->layout['depth']) ? '0' : '1' }}">
         <form x-ref="planForm" x-on:submit.prevent="calculate()" x-on:change="calculate()" class="grid items-start gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
             <section class="panel grid gap-5 p-5">
-                <h2 class="section-title flex items-center gap-2"><x-icon name="armchair" class="text-accent" /> Kebutuhan kegiatan</h2>
+                <h2 class="section-title flex items-center gap-2"><x-icon name="armchair" class="text-accent" /> Susunan kegiatan</h2>
                 <label class="label">Ruangan<select name="room_id" class="input">
                     @foreach($rooms as $option)<option value="{{ $option->id }}" @selected($room->id === $option->id)>{{ $option->name }}</option>@endforeach
                 </select></label>
@@ -23,7 +23,7 @@
                 </div>
                 <fieldset class="grid gap-3">
                     <legend class="sr-only">Kebutuhan kegiatan</legend>
-                    @foreach(['presentation' => 'Perlu presentasi', 'registrationDesk' => 'Perlu meja pendaftaran', 'discussion' => 'Perlu diskusi kelompok'] as $name => $label)
+                    @foreach(['presentation' => 'Perlu presentasi', 'registrationDesk' => 'Perlu meja pendaftaran'] as $name => $label)
                         <label class="flex items-center gap-2.5 text-sm"><input class="checkbox" type="checkbox" name="{{ $name }}" value="1" @checked($result['plan'][$name])>{{ $label }}</label>
                     @endforeach
                 </fieldset>
@@ -36,15 +36,20 @@
                             </label>
                         @endforeach
                     </div>
-                    <p class="muted">Meja kelompok memuat empat orang. Meja pendaftaran dihitung terpisah.</p>
+                    <p class="muted">Untuk susunan berbasis meja, denah memakai dua kursi per meja. Meja pendaftaran dihitung terpisah.</p>
                 </div>
             </section>
             <section class="panel grid min-w-0 content-start gap-4 p-5">
                 <div class="flex flex-wrap items-end justify-between gap-3">
-                    <div><h2 class="section-title">Pratinjau denah</h2><p class="muted mt-1" x-text="dimensions()"></p></div>
-                    <label class="label">Susunan<select name="arrangement" class="input">
-                        <option value="">Susunan yang disarankan</option>
-                        @foreach($arrangements as $arrangement)<option>{{ $arrangement }}</option>@endforeach
+                    <div>
+                        <h2 class="section-title">Pratinjau denah</h2>
+                        <p class="muted mt-1" x-text="dimensions()"></p>
+                        <p class="text-xs text-muted" x-text="inventoryLabel()">{{ $result['plan']['chairs'] }} kursi · {{ $result['plan']['tables'] }} meja</p>
+                    </div>
+                    <label class="label">Susunan<select name="arrangement" class="input" x-model="result.plan.arrangement">
+                        <template x-for="suggestion in suggestions()" :key="suggestion.arrangement">
+                            <option :value="suggestion.arrangement" x-text="suggestion.label"></option>
+                        </template>
                     </select></label>
                 </div>
                 <p x-show="error || result?.error" x-cloak class="rounded-lg border border-[#623c46] bg-[#301d24] p-3 text-sm text-negative" role="alert" x-text="error || result?.error"></p>
@@ -56,7 +61,11 @@
                         <span class="flex items-center gap-1.5"><span class="size-2 rounded-sm" style="background:{{ $color }}"></span>{{ $label }}</span>
                     @endforeach
                 </div>
-                <p class="muted">Konfirmasi susunan dan akses ruangan dengan petugas kampus sebelum kegiatan.</p>
+                @if(isset($room->layout['width'], $room->layout['depth']))
+                    <p class="muted">Konfirmasi susunan dan akses ruangan dengan petugas kampus sebelum kegiatan.</p>
+                @else
+                    <p class="muted">Dimensi belum tercatat; denah sementara memakai ukuran awal 12 × 10 m. Konfirmasi ukuran, susunan, dan akses dengan petugas kampus.</p>
+                @endif
                 <div class="flex flex-wrap gap-2">
                     <button type="submit" class="button button-secondary" x-bind:disabled="loading" x-text="loading ? 'Menghitung…' : 'Hitung ulang'">Hitung ulang</button>
                     <button type="button" class="button button-primary" x-bind:disabled="loading || error || result?.error" x-on:click="usePlan()">Gunakan denah <x-icon name="arrow-right" class="size-4" /></button>

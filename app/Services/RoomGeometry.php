@@ -45,6 +45,17 @@ class RoomGeometry
         return Validator::make(['layout' => $layout], self::rules())->passes() && self::insideRoom($layout);
     }
 
+    public static function forPlanning(?array $layout): ?array
+    {
+        $geometry = array_intersect_key($layout ?? [], array_flip(['width', 'depth', 'door', 'blocked', 'fixed']));
+
+        if (($layout['flexible'] ?? false) === true && ! self::isUsable($geometry)) {
+            $geometry = array_replace(self::DEFAULT, $geometry);
+        }
+
+        return self::isUsable($geometry) ? self::normalize($geometry) : null;
+    }
+
     public static function insideRoom(array $layout): bool
     {
         $door = $layout['door'];
