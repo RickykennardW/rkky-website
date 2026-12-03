@@ -60,6 +60,16 @@ final class Client
                 ? 'Coba lagi nanti.' : "Coba lagi dalam {$seconds} detik."), null,
                 $seconds === null ? [] : ['Retry-After' => (string) $seconds]);
         }
+        if ($path === 'auth/v1/verify' && in_array($status, [400, 401, 403, 422], true)) {
+            throw new ServiceException($status, 'Tautan verifikasi tidak valid atau kedaluwarsa.');
+        }
+        if ($path === 'auth/v1/signup' && $status >= 500) {
+            $upstreamMessage = (string) ($response->json('msg') ?? $response->json('message', ''));
+            $safe = str_contains($upstreamMessage, 'Error sending confirmation email')
+                ? 'Pendaftaran gagal: email verifikasi belum dapat dikirim. Hubungi pengelola.'
+                : 'Pendaftaran gagal diproses oleh layanan autentikasi. Hubungi pengelola.';
+            throw new ServiceException(502, $safe);
+        }
         if ($path === 'auth/v1/token' && ($data['grant_type'] ?? '') === 'refresh_token'
             && in_array($code, ['refresh_token_not_found', 'refresh_token_already_used', 'session_not_found'], true)) {
             throw new ServiceException(401, 'Sesi telah berakhir. Silakan masuk kembali.');

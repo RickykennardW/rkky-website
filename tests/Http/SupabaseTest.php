@@ -238,30 +238,67 @@ class SupabaseTest extends TestCase
         $this->withSession($tokens)->get('/rooms')->assertRedirect('/login')->assertSessionMissing('supabase');
     }
 
-    public function test_email_confirmation_exchanges_hash_then_redirects_without_tokens(): void
+    public function test_confirmation_redirects_to_login_without_storing_tokens(): void
     {
-        Http::fake(['*/auth/v1/verify' => Http::response(['access_token' => 'token', 'refresh_token' => 'refresh', 'expires_in' => 3600])]);
-        $this->get('/auth/confirm?token_hash=example-hash&type=signup')->assertRedirect('/dashboard')->assertSessionHas('supabase.access_token', 'token');
+        Http::fake(['*/auth/v1/verify' => Http::response([
+            'access_token' => 'token', 'refresh_token' => 'refresh',
+            'user' => ['id' => self::ID, 'email_confirmed_at' => '2026-12-04T00:00:00Z'],
+        ])]);
+        $this->get('/auth/confirm?token_hash=template-hash&type=email')->assertRedirect('/login')
+            ->assertSessionHas('status', 'Email berhasil diverifikasi. Silakan masuk.')
+            ->assertSessionMissing('supabase')->assertHeader('Referrer-Policy', 'no-referrer');
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/auth/v1/verify')
+            && $r['token_hash'] === 'template-hash' && $r['type'] === 'email');
+        $this->get('/dashboard')->assertRedirect('/login');
     }
 
-    public function test_email_template_callback_posts_hash_to_supabase_and_stores_server_session(): void
-    {
-        Http::fake(['*/auth/v1/verify' => Http::response(['access_token' => 'token', 'refresh_token' => 'refresh', 'expires_in' => 3600])]);
-        $this->get('/auth/confirm?token_hash=template-hash&type=email')
-            ->assertRedirect('/dashboard')
-            ->assertSessionHas('supabase.access_token', 'token')
-            ->assertSessionHas('supabase.refresh_token', 'refresh');
-        Http::assertSent(fn ($request) => $request->method() === 'POST'
-            && str_ends_with($request->url(), '/auth/v1/verify')
-            && $request['token_hash'] === 'template-hash' && $request['type'] === 'email'
-            && $request->hasHeader('apikey', 'sb_publishable_test'));
-    }
-
-    public function test_rejected_confirmation_does_not_create_a_session(): void
+    public function test_rejected_confirmation_is_safe_feedback_not_forbidden_or_a_session(): void
     {
         Http::fake(['*/auth/v1/verify' => Http::response(['error_code' => 'otp_expired'], 403)]);
-        $this->get('/auth/confirm?token_hash=expired-hash&type=email')
-            ->assertForbidden()->assertSessionMissing('supabase');
+        $this->get('/auth/confirm?token_hash=expired-hash&type=signup')->assertRedirect('/login')
+            ->assertSessionHasErrors('verification')->assertSessionMissing('supabase')
+            ->assertSessionMissing('_old_input');
+    }
+
+    public function test_missing_hash_or_wrong_type_never_calls_supabase_or_flashes_tokens(): void
+    {
+        foreach (['/auth/confirm', '/auth/confirm?token_hash=private-hash&type=recovery'] as $url) {
+            $this->get($url)->assertRedirect('/login')->assertSessionHasErrors('verification')
+                ->assertSessionMissing('_old_input')->assertSessionMissing('supabase');
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_malformed_confirmation_cannot_claim_success(): void
+    {
+        Http::fake(['*/auth/v1/verify' => Http::response(['user' => ['id' => self::ID]])]);
+        $this->get('/auth/confirm?token_hash=hash&type=email')->assertStatus(502)
+            ->assertSessionMissing('status')->assertSessionMissing('supabase');
+    }
+
+    public function test_signup_failure_cannot_report_success(): void
+    {
+        Http::fake(['*/auth/v1/signup' => Http::response(['msg' => 'Error sending confirmation email'], 500)]);
+        $this->post('/register', ['full_name' => 'Student Test', 'email' => 'student@example.test',
+            'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
+            ->assertStatus(502)->assertSee('email verifikasi belum dapat dikirim')
+            ->assertSessionMissing('status')->assertSessionMissing('supabase');
+    }
+
+    public function test_signup_empty_response_is_not_success(): void
+    {
+        Http::fake(['*/auth/v1/signup' => Http::response([])]);
+        $this->post('/register', ['full_name' => 'Student Test', 'email' => 'student@example.test',
+            'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
+            ->assertStatus(502)->assertSessionMissing('status')->assertSessionMissing('supabase');
+    }
+
+    public function test_signup_rate_limit_is_not_success(): void
+    {
+        Http::fake(['*/auth/v1/signup' => Http::response(['error_code' => 'over_email_send_rate_limit'], 429, ['Retry-After' => '60'])]);
+        $this->post('/register', ['full_name' => 'Student Test', 'email' => 'student@example.test',
+            'password' => 'Password123!', 'password_confirmation' => 'Password123!'])
+            ->assertStatus(429)->assertHeader('Retry-After', '60')->assertSessionMissing('status');
     }
 
     public function test_postgrest_denial_does_not_fall_back_to_secret_key(): void

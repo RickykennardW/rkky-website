@@ -12,7 +12,7 @@ Audit 4 Desember 2026. Tidak ada konfigurasi Auth/SMTP production, akun, role, a
 | Session | Access/refresh token disimpan di session server. ID diregenerasi saat login; refresh dilakukan menjelang kedaluwarsa. Logout menginvalidasi session dan token CSRF. Production wajib file session terenkripsi dan cookie Secure/HttpOnly. |
 | Akun Laravel lama | Mapping model legacy masih ada, tetapi `HttpReadModel` menolak koneksi SQL; runtime login tidak memeriksa password tabel Laravel lama. Akun perlu identitas Supabase Auth dan profil yang cocok. |
 | Email | Supabase Auth mengirim email verifikasi. Mengubah `MAIL_*` Laravel saja tidak mengonfigurasi SMTP Supabase. |
-| Callback | `GET /auth/confirm` menerima `token_hash` dan `type=signup` atau `email`, memverifikasi melalui Supabase, menyimpan session, lalu redirect ke dashboard. |
+| Callback | `GET /auth/confirm` menerima `token_hash` dan `type=signup` atau `email`, memverifikasi melalui Supabase, membuang token session yang dikembalikan, lalu redirect ke Login untuk login dengan password. |
 
 ## Fitur inti tanpa Realtime
 
@@ -47,8 +47,8 @@ Langkah ini disiapkan untuk operator; **belum dijalankan**. Jangan mengirim pass
 ## Uji registrasi dengan email asli sesudah konfigurasi dan deployment
 
 1. Gunakan alamat email yang Anda miliki/diizinkan untuk pengujian. Daftar melalui `/register`. Periksa bahwa aplikasi meminta verifikasi dan halaman inti belum bisa diakses sebelum konfirmasi.
-2. Pastikan email benar-benar diterima, sender benar, tautan menunjuk HTTPS domain production. Klik sekali; hasilnya dashboard/session terautentikasi dengan URL akhir tanpa token. Di Dashboard Supabase periksa user terkonfirmasi dan profil default Student.
-3. Logout lalu login kembali; Student dapat membaca data yang diizinkan dan ditolak pada halaman Admin. Tautan kedaluwarsa/dipakai ulang tidak boleh memberikan session baru.
+2. Pastikan email benar-benar diterima, sender benar, tautan menunjuk HTTPS domain production. Klik sekali; hasilnya halaman Login dengan pesan email terverifikasi dan URL akhir tanpa token. Masuk menggunakan password setelahnya. Di Dashboard Supabase periksa user terkonfirmasi dan profil default Student.
+3. Login; Student dapat membaca data yang diizinkan dan ditolak pada halaman Admin. Tautan kedaluwarsa/dipakai ulang tidak boleh memberikan session baru.
 4. Tes dua Student dan satu Admin memerlukan akun serta data uji yang diotorisasi. Periksa penolakan baca/mutasi milik pengguna lain, booking, persetujuan dan pengembalian. Jangan mengklaim selesai hanya karena health atau CI lulus; CI menggunakan fixture, bukan pengiriman email production.
 
 ## Membuat Admin dengan aman (pekerjaan terpisah)
@@ -80,3 +80,12 @@ commit;
 ```
 
 Catat perubahan role dalam audit privat, login ulang dan uji akses Admin serta penolakan untuk Student biasa. Jangan memakai service role sebagai pengganti JWT pengguna. Tidak ada perubahan role/Auth/SMTP yang diperlukan untuk menjalankan regression tests lokal Phase 2B.
+
+## Koreksi alur Authentication setelah audit production
+
+- Form POST `/register` memanggil Supabase Auth signup. Respons harus memuat UUID user yang valid; respons kosong/rusak dan session signup otomatis ditolak. Error validasi, rate limit, SMTP, dan server tidak menghasilkan flash sukses.
+- Pesan penerimaan signup sengaja bersyarat: Supabase dapat menyamarkan akun existing untuk mencegah enumerasi. HTTP 200 tidak menjamin akun baru dibuat atau email tiba. Pembuktian row `auth.users` dilakukan melalui audit administratif read-only, bukan service role dalam aplikasi.
+- `/auth/confirm` hanya menerima hash dengan tipe `signup` atau `email`. Token invalid/kedaluwarsa diarahkan ke Login dengan error aman, tanpa token di session flash atau URL redirect. Respons sukses harus memiliki identitas terkonfirmasi. Tidak ada auto-login sesudah konfirmasi.
+- Alamat yang benar untuk uji privat telah dikonfirmasi pemilik. Audit menemukan Auth user terkonfirmasi tanpa profil, yang menyebabkan guard menolak akses. Satu profil Student dipulihkan sesudah snapshot privat; profil existing lain tidak berubah. Penyebab historis hilangnya profil belum terbukti. Trigger `campus_profile_after_auth` aktif; SQL terisolasi menguji pembuatan profil default Student dan penolakan eskalasi role via metadata.
+- Sesudah perbaikan profil, login production dengan JWT pengguna berhasil; enam endpoint Student mengembalikan 200 dan Admin ditolak 403. Tidak ada RLS yang dinonaktifkan atau perubahan role menjadi Admin.
+- Purelymail sebelumnya membatasi outbound. Jangan mengirim ulang sampai provider/pemulihan delivery dipastikan. Keberhasilan signup/API bukan bukti penerimaan email di inbox.

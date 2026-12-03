@@ -17,16 +17,16 @@ final class AuthSession
         $this->store($this->client->request('POST', 'auth/v1/token', ['email' => $email, 'password' => $password, 'grant_type' => 'password']));
     }
 
-    public function register(string $name, string $email, string $password): bool
+    public function register(string $name, string $email, string $password): void
     {
         $result = $this->client->request('POST', 'auth/v1/signup', ['email' => $email, 'password' => $password, 'data' => ['full_name' => $name]]);
-        if (! empty($result['access_token'])) {
-            $this->store($result);
-
-            return true;
+        $user = is_array($result) ? ($result['user'] ?? $result) : null;
+        // Auth can deliberately obfuscate existing accounts. Acceptance is not
+        // proof of a new database row or inbox delivery, and never starts a session.
+        if (! is_array($user) || ! is_string($user['id'] ?? null) || ! Str::isUuid($user['id'])
+            || isset($result['error']) || ! empty($result['access_token'])) {
+            throw new ServiceException(502, 'Pendaftaran belum dapat dikonfirmasi. Silakan hubungi pengelola.');
         }
-
-        return false;
     }
 
     public function store(array $result, bool $newLogin = true): void
